@@ -250,6 +250,69 @@ def test_main_flows(tmp_path):
         calc.swap_level_kind()
         app.home()
 
+    def saved_reading_is_shown_again():
+        tanks = {t.name: t for t in app.db.tanks(app.vessel_id)}
+        calc = screen("tank")
+
+        def reopen(tank):
+            app.home()
+            app.open_tank(tank.id)
+
+        tank = tanks["3P"]
+        app.open_tank(tank.id)
+        assert calc.fields["level"].text == "" and calc.measurement is None
+        keys("87.5")
+        calc.activate("temp")
+        keys("45")
+        mass, volume = calc.mass_text, calc.volume_text
+        calc.save()
+        app.open_tank(tank.id)
+        assert calc.fields["level"].text == "87.5"
+        assert (calc.mass_text, calc.volume_text) == (mass, volume)
+        assert "Last saved: 87.5 cm" in calc.previous_text
+
+        # Looking is not saving, and a new number replaces the old one.
+        reopen(tank)
+        assert len(app.db.readings(tank.id)) == 1
+        keys("60")
+        assert calc.fields["level"].text == "60"
+        reopen(tank)
+        assert calc.fields["level"].text == "87.5"
+
+        # Another density gives another mass at once; Save keeps it.
+        calc.activate("density")
+        keys("0.9")
+        assert calc.mass_text != mass
+        calc.save()
+        assert app.db.last_reading(tank.id).density == 0.9
+        assert app.db.last_reading(tank.id).level == 87.5
+
+        # Entered as ullage, shown as ullage.
+        app.open_tank(tank.id)
+        calc.swap_level_kind()
+        keys("40.5")
+        calc.save()
+        app.open_tank(tank.id)
+        assert calc.fields["level"].label == "Ullage"
+        assert calc.fields["level"].text == "40.5"
+        assert calc.measurement is not None
+        calc.swap_level_kind()
+
+        # A table that no longer covers the level leaves the field empty.
+        rows = app.db.table(tank.id).rows()
+        app.db.set_table(tank.id, [(0, 0, 0.0), (0, 10, 5.0)])
+        reopen(tank)
+        assert calc.fields["level"].text == "" and not calc.has_error
+        app.db.set_table(tank.id, rows)
+
+        direct = tanks["ServPort"]
+        reopen(direct)
+        keys("31.5")
+        calc.save()
+        app.open_tank(direct.id)
+        assert calc.fields["level"].text == "31.5" and calc.measurement.volume == 31.5
+        app.home()
+
     def bad_input_is_reported():
         tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
         app.open_tank(tank.id)
@@ -360,6 +423,7 @@ def test_main_flows(tmp_path):
         update_is_noticed_once,
         density_belongs_to_the_tank,
         level_field_swaps_to_ullage,
+        saved_reading_is_shown_again,
         bad_input_is_reported,
         new_vessel_and_tank,
         direct_tank_and_other_screens,
@@ -391,4 +455,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 12
+    assert len(done) == 13

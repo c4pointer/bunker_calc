@@ -94,13 +94,13 @@ class TankScreen(BaseScreen):
                 self.subtitle += f"  ·  height {trimmed(tank.height, 2)} cm"
 
         if last is None:
-            self.previous_text = "No previous reading"
+            self.previous_text = "Nothing saved yet"
         else:
             level = (
                 f"{trimmed(last.level, 2)} cm  ·  " if last.level is not None else ""
             )
             self.previous_text = (
-                f"Previous: {level}{number(last.volume, 2)} m³  ·  "
+                f"Last saved: {level}{number(last.volume, 2)} m³  ·  "
                 f"{number(last.mass, 2)} MT  ·  {short_time(last.taken_at)}"
             )
 
@@ -119,7 +119,7 @@ class TankScreen(BaseScreen):
         if self.table is not None and self.table.has_trim:
             specs.append(("trim", "Trim", "m", "0"))
         values = {
-            "level": "",
+            "level": self._saved_level(last),
             "temp": trimmed(last.temperature, 1) if last else "15",
             "density": f"{tank.density:.4f}",
             "trim": trimmed(vessel.trim, 2) if vessel else "0",
@@ -145,6 +145,24 @@ class TankScreen(BaseScreen):
         self.activate("level")
         self.build_keypad()
         self.recalculate()
+        if self.fields["level"].invalid:
+            # The saved level does not fit a table or height changed since.
+            self.fields["level"].text = ""
+            self.recalculate()
+
+    def _saved_level(self, last) -> str:
+        """The level of the last reading, the way it is entered now."""
+        if last is None:
+            return ""
+        if self.tank.mode == MODE_DIRECT:
+            return trimmed(last.volume, 3)
+        if last.level is None:  # the tank was a direct one back then
+            return ""
+        if not self._is_converted():
+            return trimmed(last.level, 4)
+        if last.measured is not None and last.measured_kind == self.input_kind:
+            return trimmed(last.measured, 4)
+        return self._swapped_text(last.level)
 
     def build_keypad(self) -> None:
         pad = self.ids.keypad
