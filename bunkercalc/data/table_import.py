@@ -215,6 +215,7 @@ def _open_workbook(data: bytes):
             part = _find_workbook_part(self.package).PartName[1:]
             self._limit(part, get_rels_path(part))
             super().read_workbook()
+            self.parser.assign_names = lambda: None  # named ranges are not used
 
         def read_worksheets(self):
             targets = [
@@ -225,7 +226,11 @@ def _open_workbook(data: bytes):
                 raise TableImportError(f"The workbook has more than {MAX_SHEETS} sheets")
             if len(set(targets)) != len(targets):
                 raise TableImportError("The workbook lists the same sheet several times")
+            self._limit(*(get_rels_path(target) for target in targets))
             super().read_worksheets()
+
+        def read_chartsheet(self, sheet, rel):
+            """Charts and their drawings hold no table, so they stay unread."""
 
     reader = CheckedReader(
         io.BytesIO(data), read_only=True, data_only=True, keep_links=False

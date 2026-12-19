@@ -324,6 +324,30 @@ def test_oversized_index_is_refused():
     assert time.monotonic() - start < 1
 
 
+def test_charts_and_names_are_not_even_read():
+    openpyxl = pytest.importorskip("openpyxl")
+    from openpyxl.chart import LineChart, Reference
+
+    book = openpyxl.Workbook()
+    for row in ((0, 1), (10, 5), (20, 30)):
+        book.active.append(row)
+    book.active.print_title_rows = "1:1"  # stored as a named range
+    chart = LineChart()
+    chart.add_data(Reference(book.active, min_col=2, min_row=1, max_row=3))
+    book.create_chartsheet("Curve").add_chart(chart)
+    plain, broken = io.BytesIO(), io.BytesIO()
+    book.save(plain)
+    assert len(parse_bytes(plain.getvalue(), "c.xlsx").rows) == 3
+    replaced = []
+    with zipfile.ZipFile(plain) as old, zipfile.ZipFile(broken, "w") as new:
+        for name in old.namelist():
+            hidden = any(part in name for part in ("chartsheets/", "drawings/", "charts/"))
+            replaced += [name] * hidden
+            new.writestr(name, b"not xml" if hidden else old.read(name))
+    assert len(replaced) >= 3
+    assert len(parse_bytes(broken.getvalue(), "c.xlsx").rows) == 3
+
+
 def test_old_database_rows_may_have_any_order(tmp_path):
     script = TANK.format(extra="") + (
         'INSERT INTO "1P" VALUES (20, 9, 0.95), (0, 1, 0.95), (10, 5, 0.95);'
