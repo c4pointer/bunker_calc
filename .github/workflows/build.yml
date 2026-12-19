@@ -39,95 +39,82 @@ jobs:
           python -m pip install --quiet --no-deps kivymd==2.0.0
           BUNKERCALC_UI_TESTS=1 xvfb-run --auto-servernum python -m pytest tests/test_ui_smoke.py
 
-  android:
-    name: Android APK
+  # Branches and pull requests: an unsigned-for-release debug build. This job
+  # never sees the signing key and cannot write to the repository.
+  android-debug:
+    name: Android APK (debug)
+    if: github.ref_type != 'tag'
     needs: test
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    env:
-      HAS_KEYSTORE: ${{ secrets.KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - uses: ./.github/actions/setup-buildozer
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+      - name: Build
+        run: buildozer android debug
 
-      - name: Read the version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bunkercalc-debug
+          path: bin/*.apk
+          if-no-files-found: error
+
+  # Tags only: sign with the release key and publish. The key lives in the
+  # "release" environment, which can be protected with required reviewers.
+  android-release:
+    name: Android APK (release)
+    if: github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-buildozer
+
+      - name: Check the tag against the version
         id: version
         run: |
           version=$(python -c "import bunkercalc; print(bunkercalc.__version__)")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+          if [ "${GITHUB_REF_NAME}" != "v$version" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match version $version"
             exit 1
           fi
 
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq --yes autoconf automake build-essential ccache cmake \
-            gettext git libffi-dev libltdl-dev libssl-dev libtool patch pkg-config unzip zip zlib1g-dev
-          python -m pip install --quiet "buildozer==1.6.0" "Cython<3.0" wheel
-          python tools/patch_buildozer.py
-
-      - name: Cache the Android SDK, NDK and build tree
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.buildozer
-            .buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
-          restore-keys: buildozer-${{ runner.os }}-
-
-      - name: Build a signed release APK
-        if: env.HAS_KEYSTORE == 'true'
+      - name: Build and sign
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.KEYSTORE_PASSWORD }}
           P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.KEYSTORE_PASSWORD }}
           P4A_RELEASE_KEYALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::The release keystore secret is missing"
+            exit 1
+          fi
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           export P4A_RELEASE_KEYSTORE="$RUNNER_TEMP/release.keystore"
           buildozer android release
-          rm -f "$RUNNER_TEMP/release.keystore"
-
-      - name: Build a debug APK (no keystore available)
-        if: env.HAS_KEYSTORE != 'true'
-        run: buildozer android debug
-
-      - name: Name the APK
-        id: apk
-        run: |
-          apk=$(ls bin/*.apk | head -n 1)
-          target="bin/bunkercalc-${{ steps.version.outputs.version }}.apk"
-          mv "$apk" "$target"
-          echo "path=$target" >> "$GITHUB_OUTPUT"
-          ls -l bin
+          mv "$(ls bin/*.apk | head -n 1)" "bin/bunkercalc-${{ steps.version.outputs.version }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: bunkercalc-${{ steps.version.outputs.version }}
-          path: ${{ steps.apk.outputs.path }}
+          path: bin/bunkercalc-${{ steps.version.outputs.version }}.apk
           if-no-files-found: error
 
       - name: Publish the release
-        if: github.ref_type == 'tag' && env.HAS_KEYSTORE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=""
           case "${GITHUB_REF_NAME}" in *-*) flags="--prerelease" ;; esac
-          gh release create "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.path }}" \
+          gh release create "${GITHUB_REF_NAME}" \
+            "bin/bunkercalc-${{ steps.version.outputs.version }}.apk" \
             --title "BunkerCalc ${{ steps.version.outputs.version }}" \
             --generate-notes $flags

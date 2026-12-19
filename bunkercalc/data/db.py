@@ -7,6 +7,8 @@ through numbered migrations tracked with ``PRAGMA user_version``.
 
 from __future__ import annotations
 
+import math
+import re
 import sqlite3
 from datetime import datetime
 from typing import Iterable, Optional, Sequence
@@ -92,8 +94,31 @@ DEFAULT_FUELS = (
 )
 
 
+COLOR_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
+
+
 class StorageError(ValueError):
     """Raised for user-facing storage problems (duplicates, bad values)."""
+
+
+def _number(value, what: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise StorageError(f"{what} is not a number") from exc
+    if not math.isfinite(number):
+        raise StorageError(f"{what} is not a number")
+    return number
+
+
+def _capacity(value) -> Optional[float]:
+    """Tank capacity in m3: ``None`` or a finite positive number."""
+    if value is None:
+        return None
+    number = _number(value, "Capacity")
+    if number <= 0:
+        raise StorageError("Capacity must be positive")
+    return number
 
 
 def _now() -> str:
@@ -186,7 +211,10 @@ class Database:
         code = code.strip().upper()
         if not code:
             raise StorageError("Fuel code is required")
-        if not MIN_DENSITY <= float(density) <= MAX_DENSITY:
+        if not isinstance(color, str) or not COLOR_PATTERN.fullmatch(color):
+            raise StorageError("Colour must look like #F2A33A")
+        density = _number(density, "Density")
+        if not MIN_DENSITY <= density <= MAX_DENSITY:
             raise StorageError(f"Density must be within {MIN_DENSITY:.3f}..{MAX_DENSITY:.3f} kg/l")
         try:
             with self._conn:
@@ -319,14 +347,14 @@ class Database:
 
     @staticmethod
     def _check_tank(name: str, mode: str, level_kind: str, density: float) -> str:
-        name = name.strip()
+        name = str(name).strip()
         if not name:
             raise StorageError("Tank name is required")
         if mode not in MODES:
             raise StorageError(f"Unknown tank mode {mode}")
         if level_kind not in LEVEL_KINDS:
             raise StorageError(f"Unknown level kind {level_kind}")
-        if not MIN_DENSITY <= float(density) <= MAX_DENSITY:
+        if not MIN_DENSITY <= _number(density, "Density") <= MAX_DENSITY:
             raise StorageError(f"Density must be within {MIN_DENSITY:.3f}..{MAX_DENSITY:.3f} kg/l")
         return name
 
@@ -343,6 +371,7 @@ class Database:
         if density is None:
             density = self.fuel(fuel_id).density
         name = self._check_tank(name, mode, level_kind, density)
+        capacity = _capacity(capacity)
         try:
             with self._conn:
                 position = self._conn.execute(
@@ -371,6 +400,7 @@ class Database:
         capacity: Optional[float] = None,
     ) -> None:
         name = self._check_tank(name, mode, level_kind, density)
+        capacity = _capacity(capacity)
         try:
             with self._conn:
                 self._conn.execute(

@@ -180,3 +180,29 @@ def test_non_object_tank_rolls_the_vessel_back(db):
     with pytest.raises(vessel_io.VesselFileError):
         vessel_io.import_vessel(db, data)
     assert db.vessels() == []
+
+
+@pytest.mark.parametrize(
+    "fuel, tank",
+    [
+        ({"code": "ZZ", "color": "not a colour"}, {}),
+        ({"code": "ZZ", "color": ["#000000"]}, {}),
+        ({"code": "ZZ", "density": "heavy"}, {}),
+        ({}, {"capacity": "big"}),
+        ({}, {"capacity": -5}),
+        ({}, {"capacity": float("inf")}),
+        ({}, {"density": float("nan")}),
+    ],
+)
+def test_hostile_values_are_rejected_and_rolled_back(db, fuel, tank):
+    """A bad colour or capacity must never reach the database."""
+    item = {"name": "T", "fuel": fuel.get("code", "HFO"), "mode": "direct",
+            "density": 0.95}
+    item.update(tank)
+    data = {"format": vessel_io.FORMAT_NAME, "version": 1, "name": "Hostile",
+            "fuels": [fuel] if fuel else [], "tanks": [item]}
+    # StorageError and VesselFileError are both ValueErrors meant for the user.
+    with pytest.raises(ValueError):
+        vessel_io.import_vessel(db, data)
+    assert db.vessels() == []
+    assert all(fuel.color.startswith("#") for fuel in db.fuels())

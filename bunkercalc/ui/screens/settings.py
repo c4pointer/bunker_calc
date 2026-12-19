@@ -82,15 +82,10 @@ class SettingsScreen(BaseScreen):
             if density is None:
                 return "Density is not a number"
             shade = values["color"].strip() or color
-            if not shade.startswith("#") or len(shade) not in (7, 9):
-                return "Colour must look like #F2A33A"
             try:
-                int(shade[1:], 16)
                 self.db.save_fuel(
                     values["code"], values["name"], density, shade, fuel_id or None
                 )
-            except ValueError:
-                return "Colour must look like #F2A33A"
             except StorageError as exc:
                 return str(exc)
             self.refresh()

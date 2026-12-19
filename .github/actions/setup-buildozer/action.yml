@@ -1,0 +1,35 @@
+name: Set up Buildozer
+description: Install the Android build tool chain and restore its cache.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - name: Free disk space
+      shell: bash
+      run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+
+    - name: Install build tools
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -qq --yes autoconf automake build-essential ccache cmake \
+          gettext git libffi-dev libltdl-dev libssl-dev libtool patch pkg-config unzip zip zlib1g-dev
+        python -m pip install --quiet "buildozer==1.6.0" "Cython<3.0" wheel
+        python tools/patch_buildozer.py
+
+    - name: Cache the Android SDK, NDK and build tree
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.buildozer
+          .buildozer
+        key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+        restore-keys: buildozer-${{ runner.os }}-

@@ -83,9 +83,11 @@ BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests
 
 ## Build the APK
 
-GitHub Actions builds a signed APK on every push (workflow `Build`) and
-publishes a release for every `v*` tag. A tag containing a dash, for example
-`v2.0.0-beta.1`, becomes a pre-release.
+GitHub Actions (workflow `Build`) runs the tests and builds a debug APK on
+every push, and publishes a signed release for every `v*` tag. A tag
+containing a dash, for example `v2.0.0-beta.1`, becomes a pre-release. Only
+tagged builds can update an installed app; debug builds are signed with a
+throw-away key.
 
 To build locally you only need Docker:
 
@@ -119,8 +121,9 @@ tools/emulator.sh shot /tmp/screen.png
 
 Android only installs an update over an existing app when it is signed with
 the same key and has a higher version code, so release builds need the
-keystore. The workflow reads it from the repository secrets `KEYSTORE_B64`,
-`KEYSTORE_PASSWORD` and `KEY_ALIAS`.
+keystore. The release job reads it from the secrets `KEYSTORE_B64`,
+`KEYSTORE_PASSWORD` and `KEY_ALIAS` of the `release` environment; no other
+job has access to them.
 
 ## Contact
 
