@@ -104,6 +104,21 @@ jobs:
           buildozer android release
           mv "$(ls bin/*.apk | head -n 1)" "bin/bunkercalc-${{ steps.version.outputs.version }}.apk"
 
+      # An APK signed with any other key could never update an installed app.
+      - name: Check the signature
+        env:
+          EXPECTED_CERTIFICATE: 9ae87662d7ad7ba2fee1ff9eb6461784b7b14961acad15f347235a00876384ac
+        run: |
+          tools=$(ls -d ~/.buildozer/android/platform/android-sdk/build-tools/* | sort -V | tail -n 1)
+          apk="bin/bunkercalc-${{ steps.version.outputs.version }}.apk"
+          "$tools/apksigner" verify --print-certs "$apk" | tee certs.txt
+          grep -q "certificate SHA-256 digest: $EXPECTED_CERTIFICATE" certs.txt
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          if grep -q application-debuggable badging.txt; then
+            echo "::error::The release APK is debuggable"
+            exit 1
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: bunkercalc-${{ steps.version.outputs.version }}
@@ -119,4 +134,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             "bin/bunkercalc-${{ steps.version.outputs.version }}.apk" \
             --title "BunkerCalc ${{ steps.version.outputs.version }}" \
-            --generate-notes $flags
+            --notes-file RELEASE_NOTES.md $flags

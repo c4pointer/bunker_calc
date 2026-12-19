@@ -119,7 +119,8 @@ tools/emulator.sh shot /tmp/screen.png
 1. Set `__version__` in `bunkercalc/__init__.py`.
 2. Set `android.numeric_version` in `buildozer.spec` to the output of
    `python tools/version_code.py` (a test fails if they differ).
-3. Commit, tag `v<version>` and push the tag.
+3. Describe the release in `RELEASE_NOTES.md`; the app shows it before updating.
+4. Commit, tag `v<version>` and push the tag.
 
 Android only installs an update over an existing app when it is signed with
 the same key and has a higher version code, so release builds need the
