@@ -23,9 +23,10 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" "$ROOT/tools"
 fi
 
-# python-for-android creates this helper virtualenv again after a change of the
-# requirements. Over an existing one, whose pip was upgraded, that breaks it.
-rm -rf "$CACHE"/project/android/platform/build-*/build/venv
+# Put the app together anew from the compiled parts, which stay cached.
+# python-for-android would keep packages that were removed from the
+# requirements, and creating its helper virtualenv over an old one breaks it.
+rm -rf "$CACHE"/project/android/platform/build-*/{dists,build/venv,build/python-installs}
 
 args=(
   --rm

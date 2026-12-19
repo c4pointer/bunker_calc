@@ -55,8 +55,10 @@ jobs:
 
       - name: Build
         run: |
-          # A cached helper virtualenv breaks when it is created over again.
-          rm -rf .buildozer/android/platform/build-*/build/venv
+          # Reuse only compiled parts from the cache: python-for-android would
+          # keep packages that are no longer required, and its helper
+          # virtualenv breaks when it is created over again.
+          rm -rf .buildozer/android/platform/build-*/{dists,build/venv,build/python-installs}
           buildozer android debug
           python tools/check_apk.py bin/*.apk
 

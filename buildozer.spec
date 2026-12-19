@@ -14,9 +14,11 @@ source.exclude_patterns = *.db,*.md,Dockerfile
 version.regex = __version__ = ['"](.*)['"]
 version.filename = %(source.dir)s/bunkercalc/__init__.py
 
+# Pillow is left out as well: nothing in the app needs it, and python-for-
+# android only has a version with known vulnerabilities.
 # kivymd pulls materialshapes/pycairo only for MDLoadingIndicator, which the
 # app does not use, so they are left out on purpose.
-requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,pillow,sqlite3,openssl,certifi,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl,et_xmlfile,fpdf2==2.9.0,fonttools==4.69.1
+requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,sqlite3,openssl,certifi,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl,et_xmlfile,fpdf2==2.9.0,fonttools==4.69.1
 
 icon.filename = %(source.dir)s/bunkercalc/assets/icon.png
 presplash.filename = %(source.dir)s/bunkercalc/assets/presplash.png
