@@ -1,0 +1,70 @@
+#:import dp kivy.metrics.dp
+
+<TableRow>:
+    padding: dp(20), 0
+    spacing: dp(12)
+    on_release: app.root.get_screen("table").edit_row(root.level)
+
+    MDLabel:
+        text: root.level_text
+        size_hint_x: None
+        width: dp(84)
+        font_style: "Body"
+        role: "large"
+
+    MDLabel:
+        text: root.volume_text
+        halign: "right"
+        shorten: True
+        font_style: "Body"
+        role: "large"
+        theme_text_color: "Custom"
+        text_color: app.theme_cls.onSurfaceVariantColor
+
+<TableScreen>:
+    name: "table"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: root.title
+
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "plus"
+                    on_release: root.add_row()
+
+        MDLabel:
+            text: root.header
+            adaptive_height: True
+            padding: dp(20), dp(8)
+            font_style: "Label"
+            role: "large"
+            theme_text_color: "Custom"
+            text_color: app.theme_cls.onSurfaceVariantColor
+
+        MDDivider:
+
+        RecycleView:
+            id: rows
+            viewclass: "TableRow"
+            bar_width: dp(4)
+
+            RecycleBoxLayout:
+                orientation: "vertical"
+                default_size: None, dp(44)
+                default_size_hint: 1, None
+                size_hint_y: None
+                height: self.minimum_height

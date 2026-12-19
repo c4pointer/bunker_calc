@@ -1,0 +1,132 @@
+#:import dp kivy.metrics.dp
+
+<SwitchRow@MDBoxLayout>:
+    text: ""
+    active: False
+    size_hint_y: None
+    height: dp(52)
+    spacing: dp(12)
+
+    MDLabel:
+        text: root.text
+        pos_hint: {"center_y": .5}
+
+    MDSwitch:
+        active: root.active
+        pos_hint: {"center_y": .5}
+        on_active: root.active = self.active
+
+<SettingsScreen>:
+    name: "settings"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: "Settings"
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: 0, dp(4), 0, dp(28)
+                spacing: dp(6)
+
+                MDBoxLayout:
+                    orientation: "vertical"
+                    adaptive_height: True
+                    padding: dp(16), dp(4)
+                    spacing: dp(10)
+
+                    SectionTitle:
+                        text: "Appearance"
+
+                    ChoiceRow:
+                        id: theme
+                        on_value: root.set_theme(self.value)
+
+                    SectionTitle:
+                        text: "Fuel grades"
+
+                MDBoxLayout:
+                    id: fuels
+                    orientation: "vertical"
+                    adaptive_height: True
+
+                MDBoxLayout:
+                    orientation: "vertical"
+                    adaptive_height: True
+                    padding: dp(16), dp(4)
+                    spacing: dp(10)
+
+                    MDButton:
+                        style: "text"
+                        on_release: root.edit_fuel(0)
+
+                        MDButtonIcon:
+                            icon: "plus"
+
+                        MDButtonText:
+                            text: "Add fuel grade"
+
+                    MDDivider:
+
+                    SectionTitle:
+                        text: "Updates"
+
+                    MDLabel:
+                        text: "BunkerCalc " + app.version
+                        adaptive_height: True
+
+                    OptionalLabel:
+                        text: root.update_status
+                        font_style: "Body"
+                        role: "small"
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onSurfaceVariantColor
+
+                    WideButton:
+                        style: "tonal"
+                        disabled: root.busy
+                        on_release: root.check_updates()
+
+                        MDButtonIcon:
+                            icon: "update"
+
+                        MDButtonText:
+                            text: "Check for updates"
+
+                    SwitchRow:
+                        text: "Check once a day on start"
+                        active: root.auto_check
+                        on_active: root.set_flag("update_auto", self.active)
+
+                    SwitchRow:
+                        text: "Include test (pre-release) versions"
+                        active: root.prereleases
+                        on_active: root.set_flag("update_prereleases", self.active)
+
+                    MDDivider:
+
+                    MDLabel:
+                        text:
+                            "Volume is corrected to 15 °C with ASTM D1250 Table 54B. " \
+                            "Mass is in metric tons in air: " \
+                            "volume x VCF x (density - 0.0011)."
+                        adaptive_height: True
+                        font_style: "Body"
+                        role: "small"
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onSurfaceVariantColor

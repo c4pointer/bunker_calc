@@ -1,0 +1,120 @@
+"""Reusable widgets. Their layout lives in ``kv/widgets.kv``."""
+
+from __future__ import annotations
+
+from kivy.properties import (
+    BooleanProperty,
+    ColorProperty,
+    ListProperty,
+    NumericProperty,
+    ObjectProperty,
+    StringProperty,
+)
+from kivy.uix.behaviors import ButtonBehavior
+from kivy.uix.widget import Widget
+from kivymd.uix.boxlayout import MDBoxLayout
+from kivymd.uix.card import MDCard
+from kivymd.uix.label import MDLabel
+
+
+class FuelBadge(MDLabel):
+    """Small coloured tag with a fuel grade code."""
+
+    badge_color = ColorProperty("#F2A33A")
+
+
+class FillBar(Widget):
+    """Thin bar showing how full a tank is; ``ratio`` < 0 hides the fill."""
+
+    ratio = NumericProperty(-1)
+    bar_color = ColorProperty("#F2A33A")
+    track_color = ColorProperty([1, 1, 1, 0.12])
+
+
+class OptionalLabel(MDLabel):
+    """Label that takes no room while its text is empty."""
+
+
+class SectionTitle(MDLabel):
+    pass
+
+
+class TankCard(MDCard):
+    tank_id = NumericProperty(0)
+    tank_name = StringProperty()
+    fuel_code = StringProperty()
+    fuel_color = ColorProperty("#F2A33A")
+    mass_text = StringProperty()
+    volume_text = StringProperty()
+    detail_text = StringProperty()
+    fill_ratio = NumericProperty(-1)
+
+
+class TotalRow(MDBoxLayout):
+    fuel_code = StringProperty()
+    fuel_color = ColorProperty("#F2A33A")
+    mass_text = StringProperty()
+    volume_text = StringProperty()
+    note_text = StringProperty()
+
+
+class ValueField(ButtonBehavior, MDBoxLayout):
+    """Read-only field filled from the on-screen keypad."""
+
+    key = StringProperty()
+    label = StringProperty()
+    unit = StringProperty()
+    text = StringProperty()
+    placeholder = StringProperty()
+    active = BooleanProperty(False)
+    invalid = BooleanProperty(False)
+
+
+class KeyButton(MDCard):
+    """One key of the on-screen keypad."""
+
+    key = StringProperty()
+    text = StringProperty()
+    icon = StringProperty()
+    accent = BooleanProperty(False)
+
+
+class Choice(ButtonBehavior, MDBoxLayout):
+    value = StringProperty()
+    text = StringProperty()
+    selected = BooleanProperty(False)
+
+
+class ChoiceRow(MDBoxLayout):
+    """Segmented selector: ``options`` is a list of ``(value, label)``."""
+
+    options = ListProperty()
+    value = StringProperty()
+
+    def on_options(self, *_args) -> None:
+        self.clear_widgets()
+        for value, label in self.options:
+            item = Choice(value=value, text=label, selected=value == self.value)
+            item.bind(on_release=lambda widget: setattr(self, "value", widget.value))
+            self.add_widget(item)
+
+    def on_value(self, *_args) -> None:
+        for item in self.children:
+            item.selected = item.value == self.value
+
+
+class InfoRow(ButtonBehavior, MDBoxLayout):
+    """List row with a headline, a supporting line and an optional icon."""
+
+    headline = StringProperty()
+    supporting = StringProperty()
+    icon = StringProperty()
+    trailing_icon = StringProperty()
+    badge = StringProperty()
+    badge_color = ColorProperty("#F2A33A")
+    payload = ObjectProperty(None, allownone=True)
+
+    __events__ = ("on_trailing",)
+
+    def on_trailing(self, *_args) -> None:
+        pass

@@ -1,0 +1,97 @@
+#:import dp kivy.metrics.dp
+
+<HomeScreen>:
+    name: "home"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "ferry"
+                    on_release: app.go("vessels")
+
+            MDTopAppBarTitle:
+                text: app.vessel_name if app.vessel_name else "BunkerCalc"
+
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "file-document-outline"
+                    on_release: app.go("report")
+
+                MDActionTopAppBarButton:
+                    icon: "cog-outline"
+                    on_release: app.go("settings")
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: dp(12), dp(4), dp(12), dp(28)
+                spacing: dp(10)
+
+                MDCard:
+                    style: "filled"
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: max(dp(1), self.minimum_height) if root.has_tanks else dp(1)
+                    opacity: 1 if root.has_tanks else 0
+                    padding: dp(16), dp(14)
+                    spacing: dp(12)
+                    radius: [dp(20)]
+                    theme_bg_color: "Custom"
+                    md_bg_color: app.theme_cls.primaryContainerColor
+
+                    MDLabel:
+                        text: "Fuel on board"
+                        font_style: "Label"
+                        role: "large"
+                        adaptive_height: True
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onPrimaryContainerColor
+
+                    MDBoxLayout:
+                        id: totals
+                        orientation: "vertical"
+                        adaptive_height: True
+                        spacing: dp(12)
+
+                MDBoxLayout:
+                    adaptive_height: True
+                    padding: dp(4), 0, 0, 0
+
+                    SectionTitle:
+                        text: "Tanks"
+                        pos_hint: {"center_y": .5}
+
+                    MDButton:
+                        style: "text"
+                        pos_hint: {"center_y": .5}
+                        on_release: root.add_tank()
+
+                        MDButtonIcon:
+                            icon: "plus"
+
+                        MDButtonText:
+                            text: "Add tank" if root.has_vessel else "Add vessel"
+
+                OptionalLabel:
+                    text: root.empty_text
+                    halign: "center"
+                    padding: 0, dp(32)
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onSurfaceVariantColor
+
+                MDBoxLayout:
+                    id: tank_list
+                    orientation: "vertical"
+                    adaptive_height: True
+                    spacing: dp(8)

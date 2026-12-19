@@ -1,0 +1,42 @@
+#:import dp kivy.metrics.dp
+
+<ReportScreen>:
+    name: "report"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: "Bunker report"
+
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "content-copy"
+                    on_release: root.copy()
+
+                MDActionTopAppBarButton:
+                    icon: "share-variant-outline"
+                    on_release: root.share()
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDLabel:
+                text: root.text
+                theme_font_name: "Custom"
+                font_name: "RobotoMono-Regular"
+                theme_font_size: "Custom"
+                font_size: "12sp"
+                adaptive_height: True
+                padding: dp(16), dp(8), dp(16), dp(28)

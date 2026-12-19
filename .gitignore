@@ -1,34 +1,26 @@
-# personal files
-venv
-settings.json
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
 
-# byte-compiled / optimized / DLL files
-__pycache__
-/bin
-.bunker_venv
-.buildozer
-my_log.txt
-#buildozer.spec
-#/buildozer.spec
-bunkercalc.apk
-test.py
-.idea
-.github
-
-# zend studio for eclipse project files
-.buildpath
-.project
-.settings
+# Buildozer / Android
 .buildozer/
+bin/
+*.apk
+*.aab
+*.keystore
+*.jks
 
-# vscode project files
-.vscode
+# Local tooling output
+screenshots/
+export/
+*.log
 
-# windows thumbnail cache
-Thumbs.db
-
-# Mac DS_Store Files
+# Editors and OS
+.idea/
+.vscode/
 .DS_Store
-
-# enviroment files
+Thumbs.db
 .env

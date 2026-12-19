@@ -1,0 +1,163 @@
+"""Application object: storage, theme and navigation between screens."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Optional
+
+from kivy.core.window import Window
+from kivy.lang import Builder
+from kivy.logger import Logger
+from kivy.properties import NumericProperty, StringProperty
+from kivy.uix.screenmanager import SlideTransition
+from kivymd.app import MDApp
+from kivymd.uix.screenmanager import MDScreenManager
+
+from .. import __version__
+from ..data import vessel_io
+from ..data.db import Database
+from .compat import patch_kivymd_ripple
+
+patch_kivymd_ripple()  # must run before any KivyMD card is created
+
+from . import widgets  # noqa: E402,F401  (registers widget classes for kv)
+from .screens.history import HistoryScreen  # noqa: E402
+from .screens.home import HomeScreen  # noqa: E402
+from .screens.import_preview import ImportScreen  # noqa: E402
+from .screens.report import ReportScreen  # noqa: E402
+from .screens.settings import SettingsScreen  # noqa: E402
+from .screens.table import TableScreen  # noqa: E402
+from .screens.tank import TankScreen  # noqa: E402
+from .screens.tank_edit import TankEditScreen  # noqa: E402
+from .screens.vessels import VesselsScreen  # noqa: E402
+
+UI_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = UI_DIR.parent / "assets"
+KV_FILES = (
+    "widgets", "home", "tank", "tank_edit", "import_preview", "table", "history",
+    "vessels", "settings", "report",
+)
+SCREENS = (
+    HomeScreen, TankScreen, TankEditScreen, ImportScreen, TableScreen,
+    HistoryScreen, VesselsScreen, SettingsScreen, ReportScreen,
+)
+BACK_KEYS = (27, 1001)  # Escape on desktop, Back on Android
+
+
+class BunkerCalcApp(MDApp):
+    title = "BunkerCalc"
+    version = StringProperty(__version__)
+    vessel_id = NumericProperty(0)
+    vessel_name = StringProperty("")
+
+    def __init__(self, db_path: Optional[str] = None, **kwargs):
+        super().__init__(**kwargs)
+        self._db_path = db_path
+        self._history: list[str] = []
+        self.db: Database = None  # type: ignore[assignment]
+        self.manager: MDScreenManager = None  # type: ignore[assignment]
+
+    # -- start-up ----------------------------------------------------------
+
+    def build(self):
+        self.icon = str(ASSETS_DIR / "icon.png")
+        path = self._db_path or os.path.join(self.user_data_dir, "bunkercalc.db")
+        self.db = Database(path)
+        vessel_io.seed_defaults(self.db)
+
+        self.theme_cls.theme_style = self.db.get_setting("theme", "Dark")
+        self.theme_cls.primary_palette = "Steelblue"
+        Window.softinput_mode = "below_target"
+
+        for name in KV_FILES:
+            Builder.load_file(str(UI_DIR / "kv" / f"{name}.kv"))
+        self.manager = MDScreenManager(transition=SlideTransition(duration=0.16))
+        for screen in SCREENS:
+            self.manager.add_widget(screen())
+
+        stored = int(self.db.get_setting("vessel_id", "0") or 0)
+        vessels = self.db.vessels()
+        if self.db.vessel(stored) is None:
+            stored = vessels[0].id if vessels else 0
+        self.select_vessel(stored, navigate=False)
+        return self.manager
+
+    def on_start(self) -> None:
+        Window.bind(on_keyboard=self._on_keyboard)
+        self.manager.current_screen.refresh()
+        self.manager.get_screen("settings").check_updates_on_start()
+
+    def on_stop(self) -> None:
+        if self.db is not None:
+            self.db.close()
+
+    # -- navigation --------------------------------------------------------
+
+    def go(self, name: str, **params) -> None:
+        """Open a screen, remembering the current one for ``back()``."""
+        screen = self.manager.get_screen(name)
+        screen.setup(**params)
+        if self.manager.current != name:
+            self._history.append(self.manager.current)
+            self.manager.transition.direction = "left"
+            self.manager.current = name
+        else:
+            screen.refresh()
+
+    def back(self) -> bool:
+        """Return to the previous screen; ``False`` when already at home."""
+        if not self._history:
+            return False
+        self.manager.transition.direction = "right"
+        self.manager.current = self._history.pop()
+        return True
+
+    def home(self) -> None:
+        self._history.clear()
+        if self.manager.current != "home":
+            self.manager.transition.direction = "right"
+            self.manager.current = "home"
+        else:
+            self.manager.current_screen.refresh()
+
+    def _on_keyboard(self, _window, key, *_args) -> bool:
+        if key in BACK_KEYS:
+            # Returning False at the home screen lets Android close the app.
+            return self.back()
+        return False
+
+    # -- shared actions ----------------------------------------------------
+
+    def select_vessel(self, vessel_id: int, navigate: bool = True) -> None:
+        vessel = self.db.vessel(vessel_id) if vessel_id else None
+        self.vessel_id = vessel.id if vessel else 0
+        self.vessel_name = vessel.name if vessel else ""
+        self.db.set_setting("vessel_id", str(self.vessel_id))
+        if navigate:
+            self.home()
+
+    def open_tank(self, tank_id: int) -> None:
+        self.go("tank", tank_id=tank_id)
+
+    def set_theme(self, style: str) -> None:
+        self.theme_cls.theme_style = style
+        self.db.set_setting("theme", style)
+
+    @property
+    def export_dir(self) -> str:
+        return os.path.join(self.user_data_dir, "export")
+
+    @property
+    def cache_dir(self) -> str:
+        path = os.path.join(self.user_data_dir, "cache")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+
+def run(db_path: Optional[str] = None) -> None:
+    try:
+        BunkerCalcApp(db_path=db_path).run()
+    except Exception:
+        Logger.exception("BunkerCalc: fatal error")
+        raise

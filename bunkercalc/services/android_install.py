@@ -1,0 +1,155 @@
+"""Install a downloaded APK through Android's PackageInstaller.
+
+The session API streams the APK straight to the system installer, so no
+FileProvider or storage permission is needed. Android reports the progress
+back through a PendingIntent delivered to the activity as a new intent.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Callable, Optional
+
+from kivy.clock import Clock
+from kivy.logger import Logger
+
+INSTALL_ACTION = "org.c4pointer.bunkercalc.INSTALL_STATUS"
+STATUS_PENDING_USER_ACTION = -1
+STATUS_SUCCESS = 0
+
+_listener: Optional[Callable[[str], None]] = None
+_session_id: Optional[int] = None  # the only session whose callbacks are trusted
+_bound = False
+
+
+def can_install() -> bool:
+    """Whether the user allowed this app to install packages (Android 8+)."""
+    from android import api_version, mActivity
+
+    if api_version < 26:
+        return True
+    return bool(mActivity.getPackageManager().canRequestPackageInstalls())
+
+
+def open_install_permission_settings() -> None:
+    from android import mActivity
+    from jnius import autoclass
+
+    Intent = autoclass("android.content.Intent")
+    Settings = autoclass("android.provider.Settings")
+    Uri = autoclass("android.net.Uri")
+    intent = Intent(
+        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:" + mActivity.getPackageName()),
+    )
+    mActivity.startActivity(intent)
+
+
+def _is_system_installer(confirm) -> bool:
+    """Whether the confirmation intent opens a preinstalled system component."""
+    from android import mActivity
+    from jnius import autoclass
+
+    ApplicationInfo = autoclass("android.content.pm.ApplicationInfo")
+    manager = mActivity.getPackageManager()
+    component = confirm.resolveActivity(manager)
+    if component is None:
+        return False
+    try:
+        info = manager.getApplicationInfo(component.getPackageName(), 0)
+    except Exception:
+        return False
+    return bool(info.flags & ApplicationInfo.FLAG_SYSTEM)
+
+
+def _on_new_intent(intent) -> None:
+    """Handle a PackageInstaller status callback.
+
+    The activity is exported, so any app can send it an intent that imitates
+    this callback. The embedded confirmation intent is therefore launched only
+    for the session this module created, only when it resolves to a system
+    app, and never with URI permission grants attached.
+    """
+    global _session_id
+    from android import mActivity
+    from jnius import autoclass, cast
+
+    if intent.getAction() != INSTALL_ACTION:
+        return
+    PackageInstaller = autoclass("android.content.pm.PackageInstaller")
+    Intent = autoclass("android.content.Intent")
+    session_id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+    if _session_id is None or session_id != _session_id:
+        Logger.warning("updater: ignored an install status for an unknown session")
+        return
+    status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999)
+    if status == STATUS_PENDING_USER_ACTION:
+        extra = intent.getParcelableExtra(Intent.EXTRA_INTENT)
+        confirm = cast("android.content.Intent", extra) if extra else None
+        if confirm is None or not _is_system_installer(confirm):
+            Logger.warning("updater: ignored an untrusted confirmation intent")
+            _session_id = None
+            return
+        confirm.removeFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        )
+        mActivity.startActivity(confirm)
+        return
+    _session_id = None
+    if status == STATUS_SUCCESS:
+        return
+    message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) or ""
+    Logger.warning(f"updater: install failed, status={status} {message}")
+    if _listener:
+        text = f"Install failed: {message or status}"
+        Clock.schedule_once(lambda dt: _listener(text))
+
+
+def install_apk(path: str, on_failure: Callable[[str], None]) -> None:
+    """Hand the APK over to the system installer (shows the confirm dialog)."""
+    global _listener, _bound, _session_id
+    from android import activity, api_version, mActivity
+    from jnius import autoclass
+
+    _listener = on_failure
+    if not _bound:
+        activity.bind(on_new_intent=_on_new_intent)
+        _bound = True
+
+    Intent = autoclass("android.content.Intent")
+    PendingIntent = autoclass("android.app.PendingIntent")
+    SessionParams = autoclass("android.content.pm.PackageInstaller$SessionParams")
+
+    installer = mActivity.getPackageManager().getPackageInstaller()
+    params = SessionParams(SessionParams.MODE_FULL_INSTALL)
+    session_id = installer.createSession(params)
+    session = installer.openSession(session_id)
+    try:
+        size = os.path.getsize(path)
+        stream = session.openWrite("bunkercalc.apk", 0, size)
+        with open(path, "rb") as apk:
+            while True:
+                chunk = apk.read(512 * 1024)
+                if not chunk:
+                    break
+                stream.write(chunk, 0, len(chunk))
+        session.fsync(stream)
+        stream.close()
+
+        intent = Intent(mActivity, mActivity.getClass())
+        intent.setAction(INSTALL_ACTION)
+        flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if api_version >= 31:
+            flags |= PendingIntent.FLAG_MUTABLE
+        pending = PendingIntent.getActivity(mActivity, session_id, intent, flags)
+        _session_id = session_id
+        session.commit(pending.getIntentSender())
+    except Exception:
+        _session_id = None
+        session.abandon()
+        raise
+    finally:
+        session.close()

@@ -1,65 +1,127 @@
-# BunkerCalc App
+# BunkerCalc
 
-## Overview
+Fuel sounding calculator for marine engineers. Enter the sounding of a tank,
+the fuel temperature and density, and get the volume and the mass in metric
+tons. The app keeps the latest reading of every tank and shows the fuel on
+board per fuel grade.
 
-BunkerCalc is a Python-based application built using the Kivy MD (Material Design) framework. It assists marine engineers in calculating the quantity of bunkering fuel required for a given voyage. By providing essential input parameters, the application helps estimate the fuel quantity needed, optimizing fuel management for marine vessels.
+Built with [Kivy](https://kivy.org) and [KivyMD](https://kivymd.readthedocs.io),
+packaged for Android with Buildozer.
 
-## Features
+![Screens](docs/screenshots/overview.png)
 
-- **User-friendly Interface**: Intuitive and easy-to-use interface accessible for marine engineers of all technical levels.
-- **Input Parameters**: Users can input voyage details such as distance, speed, and fuel consumption rate.
-- **Fuel Quantity Calculation**: Accurately estimates required bunkering fuel quantity based on input parameters.
-- **Optimization Suggestions**: Provides recommendations for efficient fuel management.
+## What it does
 
-## Requirements
+- **Sounding tables with interpolation.** Levels do not have to be whole
+  centimetres, and tables with several trim columns are interpolated between
+  the columns.
+- **Direct-volume tanks** for service and settling tanks read from a gauge.
+- **Any tank table can be imported** from CSV, TSV, TXT or XLSX. The importer
+  finds the numeric block on its own: any common delimiter, decimal point or
+  comma, title lines, units in mm / cm / m, sounding or ullage, one volume
+  column or one column per trim. A preview is shown before anything is saved.
+- **Vessels are files.** Export a vessel with all tanks and tables and import
+  it on another phone. Databases of BunkerCalc 1.x (`.db`) can be imported too.
+- **Fuel grades are configurable** (HFO and MDO out of the box).
+- **Reading history** per tank and a plain-text **bunker report** to share.
+- **In-app updates** from GitHub Releases. Data lives in the app's private
+  storage and survives updates.
 
-- Python 3.x
-- Kivy MD framework
+## The calculation
 
-## Installation
+Volume is corrected to 15 °C with the generalized products equation of
+ASTM D1250-80 / API MPMS 11.1, Table 54B:
 
-1. Install Python: [Python Installation Guide](https://www.python.org/downloads/)
+```
+alpha = K0 / rho15^2 + K1 / rho15
+VCF   = exp(-alpha * dT * (1 + 0.8 * alpha * dT)),   dT = t - 15
+MT    = V_observed * VCF * (rho15 - 0.0011)
+```
 
-2. Install Kivy MD:
-   ```
-   pip install kivy[base] kivymd
-   ```
+`rho15` is the density at 15 °C in kg/m3, and 0.0011 t/m3 converts density in
+vacuum to density in air. The constants `K0`, `K1` depend on the product group
+(for fuel oils `K0 = 186.9696`, `K1 = 0.4862`). See `bunkercalc/core/vcf.py`.
 
-3. Clone the BunkerCalc repository:
-   ```
-   git clone https://github.com/yourusername/BunkerCalc.git
-   ```
+## Project layout
 
-4. Navigate to the project directory:
-   ```
-   cd BunkerCalc
-   ```
+```
+main.py                 entry point
+bunkercalc/core         calculation, table lookup, report (no Kivy imports)
+bunkercalc/data         SQLite storage, vessel files, table import
+bunkercalc/services     file access, update check, APK installer
+bunkercalc/ui           screens (Python) and their layout (kv)
+bunkercalc/assets       icon and the bundled vessels
+tests                   unit tests and a UI smoke test
+tools                   build, screenshot and conversion scripts
+```
 
-5. Run the app:
-   ```
-   python main.py
-   ```
+## Run on a desktop
 
-## Usage
+```
+python -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python main.py
+```
 
-1. Launch the app.
-2. Enter the required voyage details in the input fields.
-3. Click the "Calculate" button to obtain the estimated bunkering fuel quantity.
-4. Review any optimization suggestions provided by the app.
-5. Make necessary adjustments and repeat the calculation as needed.
+KivyMD 2.0 depends on `pycairo`, which needs the cairo headers
+(`sudo apt install libcairo2-dev pkg-config` on Debian/Ubuntu).
 
-## Contributing
+## Tests
 
-Contributions are welcome! Please refer to the [CONTRIBUTING.md](CONTRIBUTING.md) file for guidelines.
+```
+.venv/bin/python -m pytest
+```
 
-## License
+The UI smoke test drives the real app and needs OpenGL. It runs without a
+display through the SDL offscreen driver:
 
-This project is licensed under the MIT License - see the [LICENSE.md](LICENSE.md) file for details.
+```
+BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests/test_ui_smoke.py
+```
 
-## Acknowledgments
+`tools/screenshot.py` renders every screen to PNG the same way.
 
-The BunkerCalc team would like to express gratitude to the Kivy MD community for their excellent framework.
+## Build the APK
+
+GitHub Actions builds a signed APK on every push (workflow `Build`) and
+publishes a release for every `v*` tag. A tag containing a dash, for example
+`v2.0.0-beta.1`, becomes a pre-release.
+
+To build locally you only need Docker:
+
+```
+tools/build_apk.sh debug                          # arm64-v8a + armeabi-v7a
+APP_ANDROID_ARCHS=x86_64 tools/build_apk.sh debug # for the emulator
+```
+
+The first build downloads the Android SDK and NDK into
+`~/.cache/bunkercalc-build`, later builds reuse them. The APK lands in `bin/`.
+
+### Test the APK in an emulator
+
+With KVM available the APK can be tried without a phone:
+
+```
+APP_ANDROID_ARCHS=x86_64 tools/build_apk.sh debug
+tools/emulator.sh setup     # once: downloads the emulator and Android 14
+tools/emulator.sh start
+tools/emulator.sh install
+tools/emulator.sh run
+tools/emulator.sh shot /tmp/screen.png
+```
+
+### Releasing
+
+1. Set `__version__` in `bunkercalc/__init__.py`.
+2. Set `android.numeric_version` in `buildozer.spec` to the output of
+   `python tools/version_code.py` (a test fails if they differ).
+3. Commit, tag `v<version>` and push the tag.
+
+Android only installs an update over an existing app when it is signed with
+the same key and has a higher version code, so release builds need the
+keystore. The workflow reads it from the repository secrets `KEYSTORE_B64`,
+`KEYSTORE_PASSWORD` and `KEY_ALIAS`.
 
 ## Contact
 
-For inquiries or support, please contact the development team at c4point@gmail.com.
+Oleg Zubak, c4point@gmail.com

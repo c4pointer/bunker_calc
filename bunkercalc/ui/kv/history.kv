@@ -1,0 +1,38 @@
+#:import dp kivy.metrics.dp
+
+<HistoryScreen>:
+    name: "history"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: root.title
+
+        MDLabel:
+            text: "No readings yet."
+            halign: "center"
+            size_hint_y: None
+            height: dp(96) if root.empty else 0
+            opacity: 1 if root.empty else 0
+            theme_text_color: "Custom"
+            text_color: app.theme_cls.onSurfaceVariantColor
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                id: rows
+                orientation: "vertical"
+                adaptive_height: True
+                padding: 0, 0, 0, dp(24)

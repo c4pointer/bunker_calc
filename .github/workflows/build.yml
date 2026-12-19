@@ -1,0 +1,133 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "refactor/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Unit tests
+        run: |
+          python -m pip install --quiet pytest openpyxl
+          python -m pytest
+
+      - name: UI smoke test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --yes xvfb libgl1 libegl1 libgles2 libmtdev1t64 xclip
+          # materialshapes/pycairo are only needed by a widget the app does not use.
+          python -m pip install --quiet kivy==2.3.2 pillow "materialyoucolor>=3.0.3" "asynckivy>=0.6,<0.7"
+          python -m pip install --quiet --no-deps kivymd==2.0.0
+          BUNKERCALC_UI_TESTS=1 xvfb-run --auto-servernum python -m pytest tests/test_ui_smoke.py
+
+  android:
+    name: Android APK
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(python -c "import bunkercalc; print(bunkercalc.__version__)")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match version $version"
+            exit 1
+          fi
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --yes autoconf automake build-essential ccache cmake \
+            gettext git libffi-dev libltdl-dev libssl-dev libtool patch pkg-config unzip zip zlib1g-dev
+          python -m pip install --quiet "buildozer==1.6.0" "Cython<3.0" wheel
+          python tools/patch_buildozer.py
+
+      - name: Cache the Android SDK, NDK and build tree
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            .buildozer
+          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          restore-keys: buildozer-${{ runner.os }}-
+
+      - name: Build a signed release APK
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          export P4A_RELEASE_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          buildozer android release
+          rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Build a debug APK (no keystore available)
+        if: env.HAS_KEYSTORE != 'true'
+        run: buildozer android debug
+
+      - name: Name the APK
+        id: apk
+        run: |
+          apk=$(ls bin/*.apk | head -n 1)
+          target="bin/bunkercalc-${{ steps.version.outputs.version }}.apk"
+          mv "$apk" "$target"
+          echo "path=$target" >> "$GITHUB_OUTPUT"
+          ls -l bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bunkercalc-${{ steps.version.outputs.version }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag' && env.HAS_KEYSTORE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "${GITHUB_REF_NAME}" in *-*) flags="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.path }}" \
+            --title "BunkerCalc ${{ steps.version.outputs.version }}" \
+            --generate-notes $flags

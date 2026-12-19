@@ -1,0 +1,90 @@
+#:import dp kivy.metrics.dp
+
+<ImportScreen>:
+    name: "import"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: "Import table"
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: dp(16), dp(8), dp(16), dp(28)
+                spacing: dp(14)
+
+                MDLabel:
+                    text: root.filename
+                    font_style: "Title"
+                    role: "medium"
+                    adaptive_height: True
+
+                MDLabel:
+                    text: root.summary
+                    adaptive_height: True
+                    theme_text_color: "Custom"
+                    text_color:
+                        app.theme_cls.onSurfaceColor if root.valid \
+                        else app.theme_cls.errorColor
+
+                OptionalLabel:
+                    text: root.warnings
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.errorColor
+
+                SectionTitle:
+                    text: "Levels in the file are in"
+
+                ChoiceRow:
+                    id: unit
+                    on_value: root.unit_changed(self.value)
+
+                SectionTitle:
+                    text: "Levels are"
+
+                ChoiceRow:
+                    id: kind
+
+                SectionTitle:
+                    text: "Preview (levels converted to cm)"
+
+                MDCard:
+                    style: "filled"
+                    size_hint_y: None
+                    height: max(dp(48), preview.height + dp(24))
+                    padding: dp(12)
+
+                    MDLabel:
+                        id: preview
+                        text: root.preview
+                        theme_font_name: "Custom"
+                        font_name: "RobotoMono-Regular"
+                        theme_font_size: "Custom"
+                        font_size: "13sp"
+                        adaptive_height: True
+
+                WideButton:
+                    style: "filled"
+                    disabled: not root.valid
+                    on_release: root.save()
+
+                    MDButtonText:
+                        text: "Save table"
+                        pos_hint: {"center_x": .5, "center_y": .5}

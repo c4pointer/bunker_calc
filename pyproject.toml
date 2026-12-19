@@ -1,0 +1,10 @@
+[project]
+name = "bunkercalc"
+description = "Fuel sounding calculator for marine engineers"
+readme = "Readme.md"
+requires-python = ">=3.10"
+dynamic = ["version"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

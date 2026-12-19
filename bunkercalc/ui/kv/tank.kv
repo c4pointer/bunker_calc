@@ -1,0 +1,111 @@
+#:import dp kivy.metrics.dp
+
+<TankScreen>:
+    name: "tank"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: root.title
+
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "history"
+                    on_release: app.go("history", tank_id=root.tank_id)
+
+                MDActionTopAppBarButton:
+                    icon: "pencil-outline"
+                    on_release: app.go("tank_edit", tank_id=root.tank_id)
+
+        MDBoxLayout:
+            orientation: "vertical"
+            padding: dp(12), dp(4), dp(12), dp(12)
+            spacing: dp(10)
+
+            MDCard:
+                style: "filled"
+                orientation: "vertical"
+                size_hint_y: None
+                height: max(dp(48), self.minimum_height)
+                padding: dp(16), dp(12)
+                spacing: dp(4)
+                radius: [dp(20)]
+                theme_bg_color: "Custom"
+                md_bg_color: app.theme_cls.primaryContainerColor
+
+                MDBoxLayout:
+                    adaptive_height: True
+                    spacing: dp(10)
+
+                    FuelBadge:
+                        text: root.fuel_code
+                        badge_color: root.fuel_color
+                        pos_hint: {"center_y": .5}
+
+                    MDLabel:
+                        text: root.subtitle
+                        font_style: "Body"
+                        role: "small"
+                        adaptive_height: True
+                        pos_hint: {"center_y": .5}
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onPrimaryContainerColor
+
+                MDLabel:
+                    text: root.mass_text
+                    font_style: "Display"
+                    role: "small"
+                    bold: True
+                    adaptive_height: True
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onPrimaryContainerColor
+
+                MDLabel:
+                    text: root.volume_text
+                    font_style: "Body"
+                    role: "large"
+                    adaptive_height: True
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onPrimaryContainerColor
+
+                MDLabel:
+                    text: root.note_text
+                    font_style: "Body"
+                    role: "small"
+                    adaptive_height: True
+                    theme_text_color: "Custom"
+                    text_color:
+                        app.theme_cls.errorColor if root.has_error \
+                        else app.theme_cls.onPrimaryContainerColor
+
+            MDGridLayout:
+                id: fields
+                cols: 2 if len(self.children) == 4 else 3
+                adaptive_height: True
+                spacing: dp(8)
+
+            MDLabel:
+                text: root.previous_text
+                font_style: "Body"
+                role: "small"
+                adaptive_height: True
+                shorten: True
+                theme_text_color: "Custom"
+                text_color: app.theme_cls.onSurfaceVariantColor
+
+            MDGridLayout:
+                id: keypad
+                cols: 4
+                spacing: dp(8)

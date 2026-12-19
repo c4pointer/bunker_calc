@@ -1,0 +1,389 @@
+"""Import of tank calibration (sounding) tables from files.
+
+Calibration tables come from shipyards in every imaginable layout, so the
+importer does not expect a fixed format. It reads CSV/TSV/TXT (any common
+delimiter, decimal point or comma) and XLSX files, finds the numeric block and
+works out which column is the level and which columns are volumes. A table may
+carry one volume column or one column per trim value, for example::
+
+    Sounding (cm); Trim -1.0; Trim 0.0; Trim 1.0
+    0;             0.52;      0.77;     1.01
+    1;             0.81;      1.08;     1.36
+
+Levels are converted to centimetres, the unit used throughout the app.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional, Sequence, Union
+
+from ..core.models import LEVEL_SOUNDING, LEVEL_ULLAGE
+from ..core.tables import SoundingTable
+
+Cell = Union[str, float, int, None]
+
+UNIT_FACTORS = {"mm": 0.1, "cm": 1.0, "m": 100.0}
+
+_LEVEL_WORDS = re.compile(
+    r"sound|ullage|level|depth|height|innage|gauge|dip|замер|уров|взлив|пустот"
+)
+_VOLUME_WORDS = re.compile(r"vol|m3|m³|m\^3|cbm|cub|capac|объ[её]м")
+_OTHER_WORDS = re.compile(
+    r"weight|mass|\bmt\b|ton|%|percent|lcg|tcg|vcg|kg|fsm|moment|inertia|area"
+)
+_TRIM_WORDS = re.compile(r"trim|диффер")
+_TRIM_VALUE = re.compile(r"(?:trim|диффер)[^\d+\-−]*([-+−]?\d+(?:[.,]\d+)?)")
+_ULLAGE_WORDS = re.compile(r"ullage|outage|пустот")
+_LITRE_WORDS = re.compile(r"\bl\b|\(l\)|lit(er|re)s?|\bltr\b|dm3|dm³|\bл\b|литр")
+_NUMBER = re.compile(r"[-+−]?\d+(?:[.,]\d+)?")
+_GROUPED = re.compile(r"[-+]?\d{1,3}(?: \d{3})+(?:[.,]\d+)?$")
+_DELIMITERS = ("\t", ";", "|", ",")
+MAX_ROWS = 200_000
+
+
+class TableImportError(ValueError):
+    """Raised when no usable table can be found in the file."""
+
+
+@dataclass
+class ParsedTable:
+    rows: list[tuple[float, float, float]]  # (trim, level in cm, volume in m3)
+    level_unit: str
+    level_kind: str
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def table(self) -> SoundingTable:
+        return SoundingTable.from_rows(self.rows)
+
+    @property
+    def trims(self) -> tuple[float, ...]:
+        return self.table.trims
+
+
+# -- reading files into a grid of cells --------------------------------------
+
+
+def _decode(data: bytes) -> str:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1251"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("latin-1")
+
+
+def _number(cell: Cell, decimal_comma: bool = True) -> Optional[float]:
+    """Parse a cell that holds nothing but a number, else return None."""
+    if cell is None or isinstance(cell, bool):
+        return None
+    if isinstance(cell, (int, float)):
+        return float(cell)
+    text = cell.strip().replace("\u00a0", " ").replace("−", "-")
+    if not text:
+        return None
+    if " " in text:
+        # Spaces are accepted only as thousands separators: "1 234,5".
+        if not _GROUPED.match(text):
+            return None
+        text = text.replace(" ", "")
+    if "," in text and "." in text:
+        # "1,234.56" or "1.234,56": the last separator is the decimal one.
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        if not decimal_comma:
+            return None
+        text = text.replace(",", ".")
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if value == value and abs(value) != float("inf") else None
+
+
+def _numeric_rows(grid: Sequence[Sequence[Cell]]) -> int:
+    return sum(
+        1 for row in grid if sum(_number(cell) is not None for cell in row) >= 2
+    )
+
+
+def _split_text(text: str) -> list[list[Cell]]:
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        raise TableImportError("File is empty")
+    best: list[list[Cell]] = []
+    best_score = 0
+    for delimiter in _DELIMITERS:
+        grid: list[list[Cell]] = [
+            [cell.strip() for cell in row]
+            for row in csv.reader(lines, delimiter=delimiter)
+        ]
+        if delimiter == ",":
+            # With a comma delimiter the comma cannot be a decimal mark.
+            score = sum(
+                1
+                for row in grid
+                if sum(_number(cell, decimal_comma=False) is not None for cell in row)
+                >= 2
+            )
+        else:
+            score = _numeric_rows(grid)
+        if score > best_score:
+            best, best_score = grid, score
+    whitespace: list[list[Cell]] = [line.split() for line in lines]
+    if _numeric_rows(whitespace) > best_score:
+        best = whitespace
+    if not best:
+        raise TableImportError("No numeric rows found")
+    return best
+
+
+def _read_xlsx(data: bytes) -> list[list[Cell]]:
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:  # pragma: no cover - depends on the build
+        raise TableImportError("XLSX files are not supported in this build") from exc
+    try:
+        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as exc:
+        raise TableImportError(f"Cannot open the workbook: {exc}") from exc
+    best: list[list[Cell]] = []
+    best_score = 0
+    try:
+        for sheet in book.worksheets:
+            grid: list[list[Cell]] = []
+            for row in sheet.iter_rows(values_only=True):
+                grid.append(
+                    [cell if isinstance(cell, (int, float, str)) else None for cell in row]
+                )
+                if len(grid) > MAX_ROWS:
+                    break
+            score = _numeric_rows(grid)
+            if score > best_score:
+                best, best_score = grid, score
+    finally:
+        book.close()
+    if not best:
+        raise TableImportError("No numeric rows found in the workbook")
+    return best
+
+
+def read_cells(data: bytes, filename: str = "") -> list[list[Cell]]:
+    """Read a file into a grid of cells (strings or numbers)."""
+    suffix = Path(filename).suffix.lower()
+    if suffix in (".xlsx", ".xlsm") or data.startswith(b"PK\x03\x04"):
+        return _read_xlsx(data)
+    if suffix == ".xls" or data.startswith(b"\xd0\xcf\x11\xe0"):
+        raise TableImportError("Old .xls files are not supported, save as .xlsx or .csv")
+    return _split_text(_decode(data))
+
+
+# -- finding the table in the grid -------------------------------------------
+
+
+def _header_text(header_rows: Sequence[Sequence[Cell]], column: int) -> str:
+    parts = []
+    for row in header_rows:
+        if column < len(row) and row[column] is not None:
+            parts.append(str(row[column]))
+    return " ".join(parts).lower()
+
+
+def _trim_value(header_rows: Sequence[Sequence[Cell]], column: int) -> Optional[float]:
+    """Trim a volume column stands for, taken from its header, if any."""
+    for row in reversed(header_rows):
+        if column < len(row):
+            value = _number(row[column])
+            if value is not None:
+                return value
+    text = _header_text(header_rows, column)
+    # The number must follow the word: "Vol m3 trim -1" is trim -1, not 3.
+    found = _TRIM_VALUE.search(text)
+    if found:
+        return _number(found.group(1))
+    return None
+
+
+def _detect_unit(header: str) -> str:
+    if re.search(r"\bmm\b|\(mm\)|мм", header):
+        return "mm"
+    if re.search(r"\bcm\b|\(cm\)|см", header):
+        return "cm"
+    if re.search(r"\(m\)|\bm\b|\bmet(er|re)s?\b|\(м\)", header):
+        return "m"
+    return "cm"
+
+
+def parse_cells(
+    grid: Sequence[Sequence[Cell]], level_unit: Optional[str] = None
+) -> ParsedTable:
+    """Find the sounding table in a grid of cells."""
+    numbers = [[_number(cell) for cell in row] for row in grid]
+    candidates = [
+        index
+        for index, row in enumerate(numbers)
+        if sum(value is not None for value in row) >= 2
+    ]
+    if len(candidates) < 2:
+        raise TableImportError("No table found: need at least two numeric rows")
+
+    width = max(len(numbers[index]) for index in candidates)
+    hits = [0] * width
+    for index in candidates:
+        for column, value in enumerate(numbers[index]):
+            if value is not None:
+                hits[column] += 1
+    numeric_columns = [
+        column for column in range(width) if hits[column] >= 0.6 * len(candidates)
+    ]
+    if len(numeric_columns) < 2:
+        raise TableImportError("No table found: need a level and a volume column")
+
+    def is_data(index: int, level_column: int) -> bool:
+        row = numbers[index]
+        return level_column < len(row) and row[level_column] is not None
+
+    # First guess the level column as the leftmost numeric one, then let the
+    # header overrule it.
+    level_column = numeric_columns[0]
+    first_data = next(i for i in candidates if is_data(i, level_column))
+    header_rows = [grid[i] for i in range(first_data)]
+    for column in numeric_columns:
+        if _LEVEL_WORDS.search(_header_text(header_rows, column)):
+            level_column = column
+            break
+    data_rows = [i for i in candidates if is_data(i, level_column)]
+    header_rows = [grid[i] for i in range(data_rows[0])]
+    level_header = _header_text(header_rows, level_column)
+
+    warnings: list[str] = []
+    value_columns = [column for column in numeric_columns if column != level_column]
+    trims = {column: _trim_value(header_rows, column) for column in value_columns}
+    trim_columns = {
+        column: trim for column, trim in trims.items() if trim is not None
+    }
+    if len(trim_columns) >= 2 and len(set(trim_columns.values())) == len(trim_columns):
+        columns = trim_columns
+        ignored = [column for column in value_columns if column not in trim_columns]
+    else:
+        named = [
+            column
+            for column in value_columns
+            if _VOLUME_WORDS.search(_header_text(header_rows, column))
+        ]
+        plain = [
+            column
+            for column in value_columns
+            if not _OTHER_WORDS.search(_header_text(header_rows, column))
+        ]
+        chosen = (named or plain or value_columns)[0]
+        columns = {chosen: 0.0}
+        ignored = [column for column in value_columns if column != chosen]
+    if ignored:
+        labels = ", ".join(
+            _header_text(header_rows, column).strip() or f"#{column + 1}"
+            for column in ignored
+        )
+        warnings.append(f"Ignored columns: {labels}")
+
+    # Volumes given in litres are converted to cubic metres.
+    volume_factor = 1.0
+    if any(_LITRE_WORDS.search(_header_text(header_rows, column)) for column in columns):
+        volume_factor = 0.001
+        warnings.append("Volumes are in litres: converted to m3")
+
+    unit = level_unit or _detect_unit(level_header)
+    if unit not in UNIT_FACTORS:
+        raise TableImportError(f"Unknown level unit {unit}")
+    factor = UNIT_FACTORS[unit]
+
+    points: dict[tuple[float, float], float] = {}
+    duplicates = 0
+    negative = 0
+    for index in data_rows:
+        row = numbers[index]
+        level = round(row[level_column] * factor, 6)
+        for column, trim in columns.items():
+            volume = row[column] if column < len(row) else None
+            if volume is None:
+                continue
+            if volume < 0 or level < 0:
+                negative += 1
+                continue
+            key = (float(trim), level)
+            if key in points:
+                duplicates += 1
+            points[key] = volume * volume_factor
+    if negative:
+        warnings.append(f"Skipped {negative} negative value(s)")
+    if duplicates:
+        warnings.append(f"{duplicates} duplicated level(s): the last value was kept")
+
+    rows = sorted((trim, level, volume) for (trim, level), volume in points.items())
+    for trim in sorted({row[0] for row in rows}):
+        volumes = [volume for row_trim, _, volume in rows if row_trim == trim]
+        if len(volumes) < 2:
+            raise TableImportError("Table needs at least two rows")
+        rising = sum(b >= a for a, b in zip(volumes, volumes[1:]))
+        steps = len(volumes) - 1
+        if 0 < rising < steps and min(rising, steps - rising) > 0:
+            odd = min(rising, steps - rising)
+            suffix = f" at trim {trim:g}" if len(columns) > 1 else ""
+            warnings.append(f"Volume changes direction {odd} time(s){suffix}")
+    if not rows:
+        raise TableImportError("No usable rows found")
+
+    level_kind = (
+        LEVEL_ULLAGE if _ULLAGE_WORDS.search(level_header) else LEVEL_SOUNDING
+    )
+    return ParsedTable(rows, unit, level_kind, warnings)
+
+
+def parse_bytes(
+    data: bytes, filename: str = "", level_unit: Optional[str] = None
+) -> ParsedTable:
+    return parse_cells(read_cells(data, filename), level_unit)
+
+
+def parse_file(path: str, level_unit: Optional[str] = None) -> ParsedTable:
+    return parse_bytes(Path(path).read_bytes(), str(path), level_unit)
+
+
+def parse_text(text: str, level_unit: Optional[str] = None) -> ParsedTable:
+    """Parse a table pasted as text."""
+    return parse_cells(_split_text(text), level_unit)
+
+
+def table_to_csv(table: SoundingTable) -> str:
+    """Render a table as CSV that ``parse_text`` reads back unchanged."""
+    trims = table.trims
+    levels = sorted({level for trim in trims for level in table.curve(trim).levels})
+    lookup = {
+        trim: dict(zip(table.curve(trim).levels, table.curve(trim).volumes))
+        for trim in trims
+    }
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    if len(trims) == 1:
+        writer.writerow(["sounding_cm", "volume_m3"])
+    else:
+        writer.writerow(["sounding_cm"] + [f"trim {trim:g}" for trim in trims])
+    for level in levels:
+        writer.writerow(
+            [f"{level:g}"]
+            + [
+                f"{lookup[trim][level]:g}" if level in lookup[trim] else ""
+                for trim in trims
+            ]
+        )
+    return out.getvalue()

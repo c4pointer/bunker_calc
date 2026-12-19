@@ -1,3 +1,8 @@
+"""Volume correction code of BunkerCalc 1.x, kept verbatim.
+
+The tests compare the new implementation with it; do not use it elsewhere.
+"""
+
 import math
 
 # Standard temperature

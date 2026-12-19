@@ -1,0 +1,182 @@
+"""Drive the real application through its main flows.
+
+The test needs an OpenGL window, so it only runs when BUNKERCALC_UI_TESTS=1.
+Without a display use the SDL offscreen driver or xvfb::
+
+    BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen pytest tests/test_ui_smoke.py
+"""
+
+import os
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("BUNKERCALC_UI_TESTS") != "1",
+    reason="set BUNKERCALC_UI_TESTS=1 to run the UI smoke test",
+)
+
+CSV = (
+    "Ullage (mm);Trim -1.0 m;Trim 0.0 m;Trim 1.0 m\n"
+    "0;90;100;110\n"
+    "500;45;50;55\n"
+    "1000;0;0;0\n"
+).encode()
+
+
+def test_main_flows(tmp_path):
+    os.environ.setdefault("KIVY_NO_ARGS", "1")
+    os.environ.setdefault("KIVY_NO_FILELOG", "1")
+    from kivy.clock import Clock
+
+    from bunkercalc.core.models import LEVEL_ULLAGE, MODE_DIRECT
+    from bunkercalc.ui.app import BunkerCalcApp
+
+    app = BunkerCalcApp(db_path=str(tmp_path / "ui.db"))
+    done = []
+
+    def screen(name):
+        return app.manager.get_screen(name)
+
+    def keys(sequence):
+        for key in sequence:
+            screen("tank").press(key)
+
+    def bundled_vessel():
+        assert app.vessel_name == "Viking Ocean"
+        assert len(screen("home").ids.tank_list.children) == 17
+        tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
+        app.open_tank(tank.id)
+        keys("50")
+        keys(["next"])
+        keys("40")
+        calc = screen("tank")
+        assert calc.measurement.volume == pytest.approx(42.69)
+        assert calc.mass_text.endswith("MT")
+        calc.save()
+        reading = app.db.last_reading(tank.id)
+        assert (reading.level, reading.temperature) == (50.0, 40.0)
+        assert app.manager.current == "home"
+
+    def bad_input_is_reported():
+        tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
+        app.open_tank(tank.id)
+        calc = screen("tank")
+        keys("999")
+        assert calc.measurement is None and calc.has_error
+        assert "outside the table" in calc.note_text
+        before = len(app.db.readings(tank.id))
+        calc.save()  # must refuse
+        assert len(app.db.readings(tank.id)) == before
+        assert app.manager.current == "tank"
+        app.home()
+
+    def new_vessel_and_tank():
+        vessel_id = app.db.add_vessel("Smoke Test")
+        app.select_vessel(vessel_id)
+        assert screen("home").has_tanks is False
+        app.go("tank_edit", tank_id=0)
+        edit = screen("tank_edit")
+        edit.ids.name.text = "Cargo 1"
+        edit.ids.density.text = "0,9321"  # decimal comma is accepted
+        assert edit._store()
+        tank = app.db.tanks(vessel_id)[0]
+        assert (tank.name, tank.density) == ("Cargo 1", 0.9321)
+
+        app.go("import", tank_id=tank.id, data=CSV, filename="cargo1.csv")
+        preview = screen("import")
+        assert preview.valid and preview.ids.unit.value == "mm"
+        assert preview.ids.kind.value == LEVEL_ULLAGE
+        preview.save()
+        table = app.db.table(tank.id)
+        assert table.trims == (-1.0, 0.0, 1.0)
+        assert table.max_level == 100.0  # 1000 mm
+        assert app.db.tank(tank.id).level_kind == LEVEL_ULLAGE
+
+        app.go("table", tank_id=tank.id)
+        editor = screen("table")
+        assert len(editor.ids.rows.data) == 3
+        assert editor._apply(25.0, {"v0": "70", "v1": "75", "v2": "80"}) is None
+        assert editor._apply(30.0, {"v0": "", "v1": "", "v2": ""}) == "Enter a volume"
+        assert app.db.table(tank.id).lookup(25, 0).volume == 75.0
+
+        app.home()
+        app.open_tank(tank.id)
+        calc = screen("tank")
+        assert list(calc.fields) == ["level", "temp", "density", "trim"]
+        keys("50")
+        keys(["next", "next", "next"])
+        keys("0.5")
+        assert calc.measurement.volume == pytest.approx(52.5)
+        calc.save()
+        assert app.db.vessel(vessel_id).trim == 0.5
+
+    def direct_tank_and_other_screens():
+        fuel = app.db.fuel_by_code("MDO")
+        tank_id = app.db.add_tank(app.vessel_id, "Service", fuel.id, mode=MODE_DIRECT)
+        app.home()
+        app.open_tank(tank_id)
+        keys("12.5")
+        calc = screen("tank")
+        assert calc.measurement.volume == 12.5
+        calc.save()
+
+        app.go("history", tank_id=tank_id)
+        assert len(screen("history").ids.rows.children) == 1
+        app.home()
+        app.go("report")
+        assert "Service" in screen("report").text
+        assert "MDO:" in screen("report").text
+        app.home()
+        # An opted-out update check must stay off when the screen loads.
+        app.db.set_setting("update_auto", "0")
+        app.go("settings")
+        assert screen("settings").auto_check is False
+        assert app.db.get_setting("update_auto") == "0"
+        screen("settings").set_flag("update_prereleases", True)
+        assert app.db.get_setting("update_prereleases") == "1"
+        assert len(screen("settings").ids.fuels.children) == 2
+        app.set_theme("Light")
+        app.set_theme("Dark")
+        # Dialogs must open with every button and field in place.
+        screen("settings").edit_fuel(fuel.id)
+        screen("settings").edit_fuel(0)
+        from bunkercalc.ui import dialogs
+
+        dialogs.confirm("Delete?", "Really?", lambda: None).dismiss()
+        dialogs.message("Note", "Text").dismiss()
+        app.home()
+        app.go("vessels")
+        assert len(screen("vessels").ids.rows.children) == 3
+        app.home()
+        totals = {total.fuel.code: total for total in app.db.totals(app.vessel_id)}
+        assert totals["MDO"].volume == 12.5
+        assert len(screen("home").ids.totals.children) == 2
+
+    steps = [
+        bundled_vessel,
+        bad_input_is_reported,
+        new_vessel_and_tank,
+        direct_tank_and_other_screens,
+    ]
+
+    def run_step(_dt):
+        step = steps.pop(0)
+        try:
+            step()
+            done.append(step.__name__)
+        except BaseException as exc:  # surface the failure after the loop ends
+            done.append(exc)
+            app.stop()
+            return
+        if steps:
+            Clock.schedule_once(run_step, 0.3)
+        else:
+            Clock.schedule_once(lambda _dt: app.stop(), 0.3)
+
+    Clock.schedule_once(run_step, 1.0)
+    app.run()
+
+    for item in done:
+        if isinstance(item, BaseException):
+            raise item
+    assert len(done) == 4

@@ -1,0 +1,39 @@
+# Local Android build image for BunkerCalc.
+#
+# The stock kivy/buildozer image re-owns its whole virtualenv on every start,
+# which is very slow on some Docker storage drivers. This image installs
+# Buildozer directly as the host user instead.
+FROM ubuntu:24.04
+
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+ARG BUILDOZER_VERSION=1.6.0
+
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -qq --yes --no-install-recommends \
+       autoconf automake build-essential ca-certificates ccache cmake curl gettext git \
+       libffi-dev libltdl-dev libssl-dev libtool locales openjdk-17-jdk patch pkg-config \
+       python3-pip python3-setuptools python3-venv unzip zip zlib1g-dev \
+    && locale-gen en_US.UTF-8 \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 HOME=/home/user
+
+RUN (getent group ${HOST_GID} >/dev/null || groupadd --gid ${HOST_GID} hostgroup) \
+    && (getent passwd ${HOST_UID} >/dev/null \
+        || useradd --uid ${HOST_UID} --gid ${HOST_GID} --no-create-home builder) \
+    && mkdir -p /home/user/hostcwd /home/user/.buildozer \
+    && chown ${HOST_UID}:${HOST_GID} /home/user /home/user/hostcwd /home/user/.buildozer
+
+USER ${HOST_UID}:${HOST_GID}
+RUN python3 -m venv /home/user/venv \
+    && /home/user/venv/bin/pip install --quiet --no-cache-dir \
+       "buildozer==${BUILDOZER_VERSION}" "Cython<3.0" wheel
+COPY patch_buildozer.py /tmp/patch_buildozer.py
+RUN /home/user/venv/bin/python /tmp/patch_buildozer.py
+# Buildozer installs python-for-android's dependencies with "pip --user" unless it
+# sees an active virtualenv.
+ENV VIRTUAL_ENV=/home/user/venv PATH=/home/user/venv/bin:${PATH}
+
+WORKDIR /home/user/hostcwd
+ENTRYPOINT ["buildozer"]

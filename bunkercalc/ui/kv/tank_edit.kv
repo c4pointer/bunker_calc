@@ -1,0 +1,180 @@
+#:import dp kivy.metrics.dp
+#:import numeric_filter bunkercalc.ui.dialogs.numeric_filter
+
+<TankEditScreen>:
+    name: "tank_edit"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: root.title
+
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "delete-outline"
+                    opacity: 0 if root.is_new else 1
+                    disabled: root.is_new
+                    on_release: root.delete()
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: dp(16), dp(8), dp(16), dp(28)
+                spacing: dp(14)
+
+                MDTextField:
+                    id: name
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Tank name"
+
+                SectionTitle:
+                    text: "Fuel grade"
+
+                MDCard:
+                    style: "outlined"
+                    ripple_behavior: True
+                    size_hint_y: None
+                    height: dp(52)
+                    padding: dp(14), 0
+                    spacing: dp(12)
+                    on_release: root.choose_fuel(self)
+
+                    MDIcon:
+                        icon: "circle"
+                        theme_icon_color: "Custom"
+                        icon_color: root.fuel_color
+                        pos_hint: {"center_y": .5}
+
+                    MDLabel:
+                        text: root.fuel_text
+                        pos_hint: {"center_y": .5}
+
+                    MDIcon:
+                        icon: "menu-down"
+                        pos_hint: {"center_y": .5}
+
+                SectionTitle:
+                    text: "How the tank is measured"
+
+                ChoiceRow:
+                    id: mode
+                    on_value: root.mode = self.value
+
+                MDTextField:
+                    id: density
+                    mode: "outlined"
+                    multiline: False
+                    input_filter: numeric_filter
+
+                    MDTextFieldHintText:
+                        text: "Density at 15 °C, kg/l"
+
+                MDTextField:
+                    id: capacity
+                    mode: "outlined"
+                    multiline: False
+                    input_filter: numeric_filter
+                    size_hint_y: None
+                    height: dp(56) if root.mode == "direct" else 0
+                    opacity: 1 if root.mode == "direct" else 0
+                    disabled: root.mode != "direct"
+
+                    MDTextFieldHintText:
+                        text: "Capacity, m³ (optional)"
+
+                MDBoxLayout:
+                    orientation: "vertical"
+                    adaptive_height: True
+                    spacing: dp(12)
+                    opacity: 1 if root.mode == "table" else 0
+                    disabled: root.mode != "table"
+                    size_hint_y: None
+                    height: self.minimum_height if root.mode == "table" else 0
+
+                    SectionTitle:
+                        text: "Table levels are"
+
+                    ChoiceRow:
+                        id: kind
+
+                    SectionTitle:
+                        text: "Sounding table"
+
+                    MDCard:
+                        style: "filled"
+                        orientation: "vertical"
+                        size_hint_y: None
+                        height: max(dp(48), self.minimum_height)
+                        padding: dp(14)
+                        spacing: dp(10)
+
+                        MDLabel:
+                            text: root.table_text
+                            adaptive_height: True
+                            font_style: "Body"
+                            role: "medium"
+
+                        WideButton:
+                            style: "tonal"
+                            on_release: root.import_file()
+
+                            MDButtonIcon:
+                                icon: "file-upload-outline"
+
+                            MDButtonText:
+                                text: "Import from file (CSV, XLSX)"
+
+                        WideButton:
+                            style: "outlined"
+                            on_release: root.import_clipboard()
+
+                            MDButtonIcon:
+                                icon: "content-paste"
+
+                            MDButtonText:
+                                text: "Paste from clipboard"
+
+                        MDBoxLayout:
+                            adaptive_height: True
+                            spacing: dp(8)
+
+                            WideButton:
+                                style: "outlined"
+                                on_release: root.view_table()
+
+                                MDButtonText:
+                                    text: "View / edit"
+
+                            WideButton:
+                                style: "outlined"
+                                disabled: not root.has_table
+                                on_release: root.export_csv()
+
+                                MDButtonText:
+                                    text: "Export CSV"
+
+                WideButton:
+                    style: "filled"
+                    on_release: root.save()
+
+                    MDButtonText:
+                        text: "Save"
+                        pos_hint: {"center_x": .5, "center_y": .5}
