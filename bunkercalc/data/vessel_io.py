@@ -21,6 +21,7 @@ from ..core.models import (
     MODE_TABLE,
     MODES,
 )
+from ..core.tables import direction_changes, volumes_by_trim
 from .db import (
     MAX_CODE,
     MAX_NAME,
@@ -35,6 +36,8 @@ FORMAT_NAME = "bunkercalc.vessel"
 FORMAT_VERSION = 1
 SEED_SETTING = "seeded"
 MAX_FILE = 20_000_000
+MAX_TRIMS = 64
+LEGACY_COLUMNS = ("sound_id", "volume", "density", "type", "state")
 LEGACY_STEPS = 400  # x 100 000 SQLite steps; a real file needs a fraction
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "vessels"
 
@@ -146,6 +149,8 @@ def _curves(tank: dict[str, Any], label: str) -> list[tuple[float, float, float]
         return rows
     if not isinstance(curves, list):
         raise VesselFileError(f"{label}: the table is malformed")
+    if len(curves) > MAX_TRIMS:
+        raise VesselFileError(f"{label}: more than {MAX_TRIMS} trims")
     trims = set()
     for curve in curves:
         if not isinstance(curve, dict):
@@ -197,13 +202,8 @@ def check_vessel(data: dict[str, Any]) -> VesselSummary:
         total += len(rows)
         if tank.get("mode", MODE_TABLE) == MODE_TABLE and not rows:
             warnings.append(f"{name} has no sounding table")
-        for trim in sorted({row[0] for row in rows}):
-            volumes = [row[2] for row in sorted(rows) if row[0] == trim]
-            rising = sum(b >= a for a, b in zip(volumes, volumes[1:]))
-            falling = sum(b <= a for a, b in zip(volumes, volumes[1:]))
-            if min(len(volumes) - 1 - rising, len(volumes) - 1 - falling) > 0:
-                warnings.append(f"{name}: the volume goes up and down, check its table")
-                break
+        if any(map(direction_changes, volumes_by_trim(rows).values())):
+            warnings.append(f"{name}: the volume goes up and down, check its table")
     name = clean_name(data.get("name") or "Vessel", "Vessel name", 4 * MAX_NAME)
     return VesselSummary(name[:MAX_NAME], len(tanks), total, tuple(warnings))
 
@@ -295,7 +295,7 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
     try:
         # The file comes from outside: nothing in it may run or grow.
         conn.execute("PRAGMA trusted_schema = OFF")
-        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1_000_000)
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 10_000)
         conn.set_progress_handler(lambda: next(steps, None) is None, 100_000)
         for kind, sql in conn.execute("SELECT type, sql FROM sqlite_master"):
             plain = (sql or "").upper()
@@ -319,9 +319,16 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
                 continue
             if len(tanks) >= MAX_TANKS:
                 raise VesselFileError(f"The database has more than {MAX_TANKS} tanks")
+            wanted = [c for c in LEGACY_COLUMNS if c in columns]
             rows = conn.execute(
-                f"SELECT * FROM {quoted} ORDER BY sound_id LIMIT {MAX_TABLE_ROWS + 1}"
+                f"SELECT {', '.join(wanted)} FROM {quoted} "
+                f"ORDER BY sound_id LIMIT {MAX_TABLE_ROWS + 1}"
             ).fetchall()
+            if len(rows) > MAX_TABLE_ROWS:
+                raise VesselFileError(f"{tank_name}: the table is too long")
+            for value in (value for row in rows for value in row):
+                if value is not None and not isinstance(value, (int, float)):
+                    raise VesselFileError(f"{tank_name}: the table holds no numbers")
             if not rows:
                 continue
             first = rows[0]

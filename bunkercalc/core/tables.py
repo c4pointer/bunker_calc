@@ -55,6 +55,24 @@ class Curve:
         return lo_vol + (hi_vol - lo_vol) * share
 
 
+def volumes_by_trim(
+    rows: Iterable[Sequence[float]],
+) -> dict[float, list[float]]:
+    """Volumes of ``(trim, level, volume)`` rows in the order of the levels."""
+    grouped: dict[float, list[float]] = {}
+    for trim, _, volume in sorted(rows):
+        grouped.setdefault(trim, []).append(volume)
+    return grouped
+
+
+def direction_changes(volumes: Sequence[float]) -> int:
+    """How many steps go against the main direction of a curve."""
+    steps = list(zip(volumes, volumes[1:]))
+    rising = sum(b >= a for a, b in steps)
+    falling = sum(b <= a for a, b in steps)
+    return min(len(steps) - rising, len(steps) - falling)
+
+
 @dataclass(frozen=True)
 class Lookup:
     """Result of a table lookup."""

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional, Sequence, Union
 
 from ..core.models import LEVEL_SOUNDING, LEVEL_ULLAGE
-from ..core.tables import SoundingTable
+from ..core.tables import SoundingTable, direction_changes, volumes_by_trim
 
 Cell = Union[str, float, int, None]
 
@@ -55,7 +55,8 @@ DECIMAL, THOUSANDS = "decimal", "thousands"
 # Far above any real calibration table; they stop files made to exhaust the
 # memory of the phone.
 MAX_BYTES = 8_000_000
-MAX_UNZIPPED = 60_000_000
+MAX_UNZIPPED = 25_000_000
+MAX_CELLS = 600_000  # in all sheets together
 MAX_ROWS = 20_000
 MAX_COLUMNS = 64
 MAX_SHEETS = 60
@@ -201,12 +202,23 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
         raise TableImportError(f"Cannot open the workbook: {exc}") from exc
     best: list[list[Cell]] = []
     best_score = 0
+    parts: set[str] = set()
+    cells = 0
     try:
         for sheet in book.worksheets[:MAX_SHEETS]:
+            # Many sheets may point to the same part of the file; reading it
+            # once keeps the work within the size that was checked above.
+            part = str(getattr(sheet, "_worksheet_path", sheet.title))
+            if part in parts:
+                continue
+            parts.add(part)
             grid: list[list[Cell]] = []
             for row in sheet.iter_rows(
                 values_only=True, max_col=MAX_COLUMNS, max_row=MAX_ROWS
             ):
+                cells += len(row)
+                if cells > MAX_CELLS:
+                    raise TableImportError("The workbook is too large")
                 grid.append(
                     [cell if isinstance(cell, (int, float, str)) else None for cell in row]
                 )
@@ -446,14 +458,11 @@ def _parse(
 
     changes = 0
     rows = sorted((trim, level, volume) for (trim, level), volume in points.items())
-    for trim in sorted({row[0] for row in rows}):
-        volumes = [volume for row_trim, _, volume in rows if row_trim == trim]
+    for trim, volumes in volumes_by_trim(rows).items():
         if len(volumes) < 2:
             raise TableImportError("Table needs at least two rows")
-        rising = sum(b >= a for a, b in zip(volumes, volumes[1:]))
-        steps = len(volumes) - 1
-        if 0 < rising < steps and min(rising, steps - rising) > 0:
-            odd = min(rising, steps - rising)
+        odd = direction_changes(volumes)
+        if odd:
             changes += odd
             suffix = f" at trim {trim:g}" if len(columns) > 1 else ""
             warnings.append(f"Volume changes direction {odd} time(s){suffix}")

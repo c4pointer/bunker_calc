@@ -247,6 +247,56 @@ def test_broken_files_give_a_message(data):
         parse_bytes(data, "x.csv")
 
 
+def test_many_trims_take_no_time():
+    levels = [0, 1]
+    curves = [{"trim": i / 1000, "levels": levels, "volumes": [1, 2]} for i in range(20_000)]
+    start = time.monotonic()
+    with pytest.raises(vessel_io.VesselFileError, match="trims"):
+        vessel_io.check_vessel(vessel(table=curves))
+    wide = ";".join(f"Trim {i / 10}" for i in range(1, 60))
+    rows = "\n".join(f"{level};" + ";".join(["5"] * 59) for level in range(3000))
+    parse_text(f"Sounding cm;{wide}\n{rows}\n")
+    assert time.monotonic() - start < 5
+
+
+def test_sheets_sharing_one_part_are_read_once():
+    """A small file can list the same big sheet again and again."""
+    openpyxl = pytest.importorskip("openpyxl")
+    import re
+
+    book = openpyxl.Workbook()
+    for row in range(1, 5001):
+        book.active.append([row, row * 2])
+    plain = io.BytesIO()
+    book.save(plain)
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(plain) as old, zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "xl/workbook.xml":
+                sheet = re.search(rb"<sheet [^>]*/>", data)[0]
+                more = b"".join(
+                    sheet.replace(b'name="Sheet"', b'name="S%d"' % i).replace(
+                        b'sheetId="1"', b'sheetId="%d"' % (i + 2)
+                    )
+                    for i in range(50)
+                )
+                data = data.replace(sheet, sheet + more)
+            new.writestr(name, data)
+    start = time.monotonic()
+    assert len(parse_bytes(bomb.getvalue(), "b.xlsx").rows) == 5000
+    assert time.monotonic() - start < 3
+
+
+def test_old_database_is_not_read_beyond_its_figures(tmp_path):
+    big = TANK.format(extra=", note BLOB") + ROWS.format(d=0.95)
+    path = legacy(tmp_path / "c.db", big + 'UPDATE "1P" SET note = zeroblob(9000);')
+    assert len(vessel_io.read_legacy_db(path, "V")["tanks"]) == 1  # not even looked at
+    path = legacy(tmp_path / "d.db", TANK.format(extra="") + 'INSERT INTO "1P" VALUES (0, zeroblob(5000000), 1), (1, 2, 1);')
+    with pytest.raises(vessel_io.VesselFileError):
+        vessel_io.read_legacy_db(path, "V")
+
+
 # -- readings ------------------------------------------------------------------
 
 
