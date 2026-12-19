@@ -1,4 +1,5 @@
 #:import dp kivy.metrics.dp
+#:import sp kivy.metrics.sp
 
 <TankScreen>:
     name: "tank"
@@ -92,7 +93,11 @@
 
             MDGridLayout:
                 id: fields
-                cols: 2 if len(self.children) == 4 else 3
+                # Three in a row only when a value such as 0.9482 fits into a
+                # third of the width at the user's font size.
+                cols:
+                    3 if len(self.children) == 3 \
+                    and (self.width - dp(16)) / 3 - dp(24) >= sp(90) else 2
                 adaptive_height: True
                 spacing: dp(8)
 
@@ -101,7 +106,6 @@
                 font_style: "Body"
                 role: "small"
                 adaptive_height: True
-                shorten: True
                 theme_text_color: "Custom"
                 text_color: app.theme_cls.onSurfaceVariantColor
 

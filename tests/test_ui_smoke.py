@@ -39,6 +39,7 @@ def test_main_flows(tmp_path):
     done = []
     RETRY = object()  # returned by a step whose precondition is not met yet
     deadline = [0.0]
+    pressed = []
 
     def screen(name):
         return app.manager.get_screen(name)
@@ -66,6 +67,33 @@ def test_main_flows(tmp_path):
         touch = Touch("test", 1, (x / Window.width, y / Window.height))
         EventLoop.post_dispatch_input("begin", touch)
         EventLoop.post_dispatch_input("end", touch)
+
+    def press_is_drawn_without_a_framebuffer():
+        """The shader ripple of KivyMD crashes the driver of Adreno GPUs."""
+        from kivy.graphics import Fbo
+
+        key = screen("tank").ids.keypad.children[-1]
+        if app.manager.current != "tank" or key.width <= 50:
+            return RETRY
+        if screen("tank").x != 0 or app.manager.transition.is_active:
+            return RETRY  # the screen is still sliding in
+        if not pressed:
+            pressed.append(key.collide_point(*key.center))
+            x, y = key.to_window(*key.center)
+            touch = Touch("test", 2, (x / Window.width, y / Window.height))
+            EventLoop.post_dispatch_input("begin", touch)
+            pressed.append(touch)
+            return RETRY
+        shapes = key.active_canvas.get_group("m3_ripple_behavior")
+        if len(pressed) == 2:
+            if not any(getattr(shape, "a", 0) > 0.1 for shape in shapes):
+                return RETRY  # still fading in
+            assert not any(isinstance(shape, Fbo) for shape in shapes)
+            EventLoop.post_dispatch_input("end", pressed[1])
+            pressed.append("released")
+        if key.active_canvas.get_group("m3_ripple_behavior"):
+            return RETRY  # still fading out
+        assert screen("tank").fields["level"].text == "7"
 
     def touched_tank_is_open():
         if app.manager.current != "tank":
@@ -180,7 +208,12 @@ def test_main_flows(tmp_path):
         app.go("history", tank_id=tank_id)
         assert len(screen("history").ids.rows.children) == 1
         app.home()
+        app.go("report", crash="KeyError: 'boom'")
+        assert screen("report").title == "Crash report"
+        assert "KeyError: 'boom'" in screen("report").text
+        app.home()
         app.go("report")
+        assert screen("report").title == "Bunker report"
         assert "Service" in screen("report").text
         assert "MDO:" in screen("report").text
         app.home()
@@ -211,6 +244,7 @@ def test_main_flows(tmp_path):
 
     steps = [
         touch_opens_a_tank,
+        press_is_drawn_without_a_framebuffer,
         touched_tank_is_open,
         home_cards_follow_the_vessel,
         bundled_vessel,
@@ -245,4 +279,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 7
+    assert len(done) == 8

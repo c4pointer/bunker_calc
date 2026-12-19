@@ -2,36 +2,63 @@
 
 from __future__ import annotations
 
-from kivy.graphics import ClearBuffers, ClearColor, Color, Fbo, Rectangle
+from kivy.graphics import Color, Ellipse, RoundedRectangle
+
+GROUP = "m3_ripple_behavior"
+PRESS_ALPHA = 0.16  # opacity of the highlight at its peak
 
 
 def patch_kivymd_ripple() -> None:
-    """Make KivyMD 2.0.0 ripple widgets safe to create with a zero size.
+    """Replace the shader ripple of KivyMD 2.0.0 with a plain highlight.
 
-    ``M3CommonRipple.init_fbos`` allocates a framebuffer of the widget's size
-    while the widget is being constructed. Cards, snackbars and dialogs whose
-    height follows their content are 0 px high at that moment, and a 0 px
-    framebuffer is rejected by several GPU drivers ("FBO Initialization
-    failed: Incomplete attachment"), which crashes the app. KivyMD already
-    clamps the size everywhere else, only the initial allocation was missed.
+    ``M3CommonRipple`` renders every press through a framebuffer with its own
+    fragment shader. That crashes inside the OpenGL driver of Qualcomm Adreno
+    GPUs (null pointer in libGLESv2_adreno.so, seen on a Moto G84 with
+    Android 15), so on those phones any tap closed the app. It also allocates
+    the framebuffer while the widget is still 0 px high, which other drivers
+    reject, and makes creating every card and button slow.
+
+    The state machine of KivyMD is kept; only the drawing is replaced by a
+    translucent shape that fades in and out.
     """
     from kivymd.uix.behaviors import ripple_behavior
 
-    ripple = getattr(ripple_behavior, "M3CommonRipple", None)
-    if ripple is None or getattr(ripple, "_bunkercalc_patched", False):
+    ripple = ripple_behavior.M3CommonRipple
+    if getattr(ripple, "_bunkercalc_patched", False):
         return
 
     def init_fbos(self) -> None:
         self._phase = 0.0
         self.ripple_pos = (0, 0)
-        size = self._clamp_size(*self.size)
-        self.fbo = Fbo(size=size, group="m3_ripple_behavior")
-        self.set_shader(self.fbo)
-        with self.fbo:
-            ClearColor(0, 0, 0, 0)
-            ClearBuffers()
-            Color(1, 1, 1, 1)
-            self.rect = Rectangle(pos=(0, 0), size=size)
+        self.fbo = None
+        self._press_color = None
+        self._press_shape = None
+
+    def lay_canvas_instructions(self) -> None:
+        if not self.ripple_effect:
+            return
+        with self.active_canvas:
+            self._press_color = Color(*self.ripple_color[:3], 0, group=GROUP)
+            if self._get_shape_kind() == 1.0:
+                self._press_shape = Ellipse(pos=self.pos, size=self.size, group=GROUP)
+            else:
+                self._press_shape = RoundedRectangle(
+                    pos=self.pos,
+                    size=self.size,
+                    radius=self._get_actual_radius() or [0],
+                    group=GROUP,
+                )
+
+    def update(self) -> None:
+        if self._press_color is None:
+            return
+        # KivyMD runs the progress 0 -> 0.5 on press and 0.5 -> 1 on release.
+        strength = 1.0 - abs(2.0 * self._progress - 1.0)
+        self._press_color.a = PRESS_ALPHA * max(0.0, min(1.0, strength))
+        self._press_shape.pos = self.pos
+        self._press_shape.size = self.size
 
     ripple.init_fbos = init_fbos
+    ripple.lay_canvas_instructions = lay_canvas_instructions
+    ripple._update_uniforms = update
     ripple._bunkercalc_patched = True

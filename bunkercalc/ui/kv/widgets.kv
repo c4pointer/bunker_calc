@@ -80,10 +80,7 @@
             font_style: "Title"
             role: "medium"
             bold: True
-            halign: "right"
-            adaptive_height: True
-            size_hint_x: None
-            width: dp(132)
+            adaptive_size: True
             pos_hint: {"center_y": .5}
 
     MDBoxLayout:
@@ -106,10 +103,7 @@
             role: "small"
             theme_text_color: "Custom"
             text_color: app.theme_cls.onSurfaceVariantColor
-            halign: "right"
-            adaptive_height: True
-            size_hint_x: None
-            width: dp(110)
+            adaptive_size: True
 
     FillBar:
         ratio: root.fill_ratio
@@ -152,9 +146,7 @@
         font_style: "Label"
         role: "medium"
         halign: "right"
-        adaptive_height: True
-        size_hint_x: None
-        width: dp(96)
+        adaptive_size: True
         pos_hint: {"center_y": .5}
         theme_text_color: "Custom"
         text_color: app.theme_cls.onPrimaryContainerColor
@@ -190,7 +182,6 @@
         text: root.text if root.text else root.placeholder
         font_style: "Headline"
         role: "small"
-        shorten: True
         theme_text_color: "Custom"
         text_color:
             (app.theme_cls.onPrimaryContainerColor if root.active \

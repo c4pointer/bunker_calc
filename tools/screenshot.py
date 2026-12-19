@@ -4,6 +4,9 @@ Usage: SDL_VIDEODRIVER=offscreen python tools/screenshot.py OUT_DIR [light]
 
 The app runs against a throw-away database filled with sample readings, each
 screen is opened in turn and saved as OUT_DIR/<screen>.png.
+
+Other phones can be imitated through the environment: SHOT_SIZE=387x835 sets
+the screen size in dp, KIVY_METRICS_FONTSCALE=1.3 the system font size.
 """
 
 import os
@@ -17,8 +20,9 @@ os.environ.setdefault("KIVY_NO_FILELOG", "1")
 
 from kivy.config import Config  # noqa: E402
 
-Config.set("graphics", "width", "412")
-Config.set("graphics", "height", "892")
+WIDTH, HEIGHT = os.environ.get("SHOT_SIZE", "412x892").split("x")
+Config.set("graphics", "width", WIDTH)
+Config.set("graphics", "height", HEIGHT)
 Config.set("kivy", "log_level", "warning")
 
 from kivy.clock import Clock  # noqa: E402

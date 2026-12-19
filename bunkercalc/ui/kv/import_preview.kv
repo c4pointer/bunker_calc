@@ -71,14 +71,18 @@
                     height: max(dp(48), preview.height + dp(24))
                     padding: dp(12)
 
-                    MDLabel:
-                        id: preview
-                        text: root.preview
-                        theme_font_name: "Custom"
-                        font_name: "RobotoMono-Regular"
-                        theme_font_size: "Custom"
-                        font_size: "13sp"
-                        adaptive_height: True
+                    # Scrolls sideways: wrapped rows would mix up the columns.
+                    MDScrollView:
+                        do_scroll_y: False
+
+                        MDLabel:
+                            id: preview
+                            text: root.preview
+                            theme_font_name: "Custom"
+                            font_name: "RobotoMono-Regular"
+                            theme_font_size: "Custom"
+                            font_size: "13sp"
+                            adaptive_size: True
 
                 WideButton:
                     style: "filled"

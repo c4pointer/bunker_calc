@@ -12,12 +12,14 @@ from kivy.lang import Builder
 from kivy.logger import Logger
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.screenmanager import SlideTransition
+from kivy.utils import platform
 from kivymd.app import MDApp
 from kivymd.uix.screenmanager import MDScreenManager
 
 from .. import __version__
 from ..data import vessel_io
 from ..data.db import Database
+from ..services import crashlog
 from .compat import patch_kivymd_ripple
 
 patch_kivymd_ripple()  # must run before any KivyMD card is created
@@ -87,12 +89,34 @@ class BunkerCalcApp(MDApp):
     def on_start(self) -> None:
         Window.bind(on_keyboard=self._on_keyboard)
         self.manager.current_screen.refresh()
+        self._note_device()
+        report = crashlog.previous_report()
+        if report:
+            # Shown without any tap: taps may be what crashes the app.
+            self.go("report", crash=report)
         self.manager.get_screen("settings").check_updates_on_start()
         # Building the keypad takes a noticeable time on a phone; do it right
         # after the first frame instead of when the first tank is opened.
         Clock.schedule_once(
             lambda _dt: self.manager.get_screen("tank").build_keypad(), 0
         )
+
+    def _note_device(self) -> None:
+        crashlog.note(f"BunkerCalc {self.version}")
+        try:
+            from kivy.graphics import opengl
+
+            for name in ("GL_VENDOR", "GL_RENDERER", "GL_VERSION"):
+                value = opengl.glGetString(getattr(opengl, name))
+                crashlog.note(f"{name} {value.decode(errors='replace')}")
+            if platform == "android":
+                from jnius import autoclass
+
+                build = autoclass("android.os.Build")
+                release = autoclass("android.os.Build$VERSION").RELEASE
+                crashlog.note(f"{build.MANUFACTURER} {build.MODEL}, Android {release}")
+        except Exception as exc:  # must never stop the app from starting
+            crashlog.note(f"device details are not available: {exc!r}")
 
     def on_stop(self) -> None:
         if self.db is not None:
@@ -102,6 +126,7 @@ class BunkerCalcApp(MDApp):
 
     def go(self, name: str, **params) -> None:
         """Open a screen, remembering the current one for ``back()``."""
+        crashlog.note(f"go {name}")
         screen = self.manager.get_screen(name)
         screen.setup(**params)
         if self.manager.current != name:
@@ -115,6 +140,7 @@ class BunkerCalcApp(MDApp):
         """Return to the previous screen; ``False`` when already at home."""
         if not self._history:
             return False
+        crashlog.note(f"back to {self._history[-1]}")
         self.manager.transition.direction = "right"
         self.manager.current = self._history.pop()
         return True
