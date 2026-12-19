@@ -127,6 +127,39 @@ def _on_new_intent(intent) -> None:
     _report(f"Install failed: {message or status}")
 
 
+def _signers(info, api_version: int) -> set[str]:
+    """Certificates an installed or downloaded package is signed with."""
+    if api_version >= 28:
+        signing = info.signingInfo
+        found = signing.getApkContentsSigners() if signing is not None else None
+    else:
+        found = info.signatures
+    return {str(item.toCharsString()) for item in found or []}
+
+
+def check_package(path: str) -> None:
+    """Refuse a package that is not a newer version of this very app.
+
+    Android only compares the signature with an installed app of the same
+    name, so it would happily offer to install a different app instead.
+    """
+    from android import api_version, mActivity
+
+    manager = mActivity.getPackageManager()
+    flags = 0x08000000 if api_version >= 28 else 0x40  # GET_SIGNING_CERTIFICATES
+    new = manager.getPackageArchiveInfo(path, flags)
+    own = manager.getPackageInfo(mActivity.getPackageName(), flags)
+    if new is None:
+        raise ValueError("the downloaded file is not a valid package")
+    if new.packageName != own.packageName:
+        raise ValueError("the package is a different app")
+    certificates = _signers(own, api_version)
+    if not certificates or _signers(new, api_version) != certificates:
+        raise ValueError("the package is not signed by the maker of BunkerCalc")
+    if new.versionCode <= own.versionCode:
+        raise ValueError("the package is not newer than this version")
+
+
 def install_apk(path: str, on_failure: Callable[[str], None]) -> None:
     """Hand the APK over to the system installer (shows the confirm dialog)."""
     global _listener, _bound, _session_id, _token, _confirmed
@@ -142,8 +175,10 @@ def install_apk(path: str, on_failure: Callable[[str], None]) -> None:
     PendingIntent = autoclass("android.app.PendingIntent")
     SessionParams = autoclass("android.content.pm.PackageInstaller$SessionParams")
 
+    check_package(path)
     installer = mActivity.getPackageManager().getPackageInstaller()
     params = SessionParams(SessionParams.MODE_FULL_INSTALL)
+    params.setAppPackageName(mActivity.getPackageName())
     session_id = installer.createSession(params)
     session = installer.openSession(session_id)
     try:

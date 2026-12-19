@@ -9,12 +9,9 @@ import re
 
 from ..core.report_table import COLUMNS, BunkerReport, Totals
 
-METHOD = (
-    "Volume corrected to 15 °C with ASTM D1250 Table 54B. "
-    "Mass in metric tons in air: volume × VCF × (density − 0.0011)."
-)
 NAVY = (14, 27, 42)
 AMBER = (255, 179, 0)
+NOTE = 4.2  # mm per note line
 SIGNATURE = 18  # mm below the table for the signature line
 
 
@@ -69,6 +66,8 @@ def to_csv(report: BunkerReport) -> bytes:
             writer.writerow([text(getattr(row, name), dec) for _, name, dec in COLUMNS])
         total(_total_label(f"Total {group.code}", group.totals), group.totals)
     total(_total_label("TOTAL", report.totals), report.totals)
+    for note in report.notes:
+        writer.writerow(["Note", _safe(note)])
     writer.writerow([])
     writer.writerow([_safe(report.details.signed_as), _safe(report.details.officer)])
     writer.writerow(["Signature", ""])
@@ -122,13 +121,16 @@ def to_xlsx(report: BunkerReport) -> bytes:
             fill_row(row)
         fill_row(group.totals, _total_label(f"Total {group.code}", group.totals), "E8EDF2")
     fill_row(report.totals, _total_label("TOTAL", report.totals), "FFD980")
+    for note in report.notes:
+        row_number += 1
+        put(row_number, 1, "Note: " + note, font=Font(color="B3261E", size=9))
     sign = row_number + 3
     put(sign, 1, report.details.signed_as, font=Font(bold=True))
     put(sign, 4, report.details.officer or None)
     put(sign, 8, "Signature", font=Font(bold=True))
     for column in (4, 5, 6, 9, 10, 11):  # lines to write on
         sheet.cell(row=sign, column=column).border = Border(bottom=Side(style="thin"))
-    put(sign + 2, 1, METHOD, font=Font(italic=True, size=9))
+    put(sign + 2, 1, report.method, font=Font(italic=True, size=9))
     for column, width in enumerate((28, 8, 11, 10, 9, 11, 12, 9, 12, 12, 17), start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
     sheet.row_dimensions[head].height = 32
@@ -149,7 +151,8 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
     widths = (40, 15, 22, 20, 19, 25, 26, 18, 30, 28, 34)  # 277 mm: A4 landscape
     # Rows get a little lower when that keeps everything on a single page.
     lines = sum(len(group.rows) + 2 for group in report.groups) + 1
-    room = 210 - 15 - 39 - SIGNATURE - 2.5 - 1.5 * len(report.groups)
+    below = SIGNATURE + NOTE * len(report.notes)
+    room = 210 - 15 - 39 - below - 2.5 - 1.5 * len(report.groups)
     height = min(6.6, room / lines) if room / lines >= 4.7 else 6.6
 
     class Document(FPDF):
@@ -181,7 +184,7 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
             self.set_y(-12)
             self.set_font("Roboto", "", 7.5)
             self.set_text_color(110)
-            self.cell(220, 5, METHOD)
+            self.cell(220, 5, _fit(self, report.method, 220))
             self.cell(0, 5, f"BunkerCalc  ·  page {self.page_no()} of {{nb}}", align="R")
 
     def _fit(pdf, text: str, width: float) -> str:
@@ -249,13 +252,25 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
         pdf.set_font("Roboto", "B", 9)
         pdf.set_text_color(*NAVY)
         row_cells(group.totals, (226, 232, 238), _total_label(f"Total {group.code}", group.totals))
-    if pdf.get_y() + height + 2.5 + SIGNATURE > pdf.h - 15:
+    if pdf.get_y() + height + 2.5 + below > pdf.h - 15:
         pdf.add_page()  # the total and the signature stay together
     pdf.ln(2.5)
     pdf.set_font("Roboto", "B", 10.5)
     pdf.set_text_color(*NAVY)
     row_cells(report.totals, (255, 217, 128), _total_label("TOTAL", report.totals))
 
+    pdf.set_font("Roboto", "", 8)
+    pdf.set_text_color(179, 38, 30)
+    for note in report.notes:
+        if pdf.get_y() + NOTE > pdf.h - 15:
+            pdf.add_page()
+            pdf.set_font("Roboto", "", 8)
+            pdf.set_text_color(179, 38, 30)
+        pdf.cell(277, NOTE, _fit(pdf, "Note: " + note, 277))
+        pdf.ln(NOTE)
+    if pdf.get_y() + SIGNATURE > pdf.h - 13:
+        pdf.add_page()
+    pdf.set_text_color(*NAVY)
     line_y = pdf.get_y() + 11
     pdf.set_draw_color(*NAVY)
     pdf.set_line_width(0.25)

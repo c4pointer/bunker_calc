@@ -36,10 +36,12 @@ class TankEditScreen(BaseScreen):
         super().__init__(**kwargs)
         self.tank_id = 0
         self.fuel_id = 0
+        self.new_fuel_id = 0
         self._menu: Optional[MDDropdownMenu] = None
 
-    def setup(self, tank_id: int = 0, **_params) -> None:
+    def setup(self, tank_id: int = 0, fuel_id: int = 0, **_params) -> None:
         self.tank_id = tank_id
+        self.new_fuel_id = fuel_id  # suggested for a new tank
 
     def refresh(self) -> None:
         ids = self.ids
@@ -51,7 +53,7 @@ class TankEditScreen(BaseScreen):
             self.tank_id = 0
             self.is_new = True
             self.title = "New tank"
-            fuel = fuels[0]
+            fuel = next((f for f in fuels if f.id == self.new_fuel_id), fuels[0])
             ids.name.text = ""
             ids.density.text = f"{fuel.density:.4f}"
             ids.capacity.text = ""
@@ -102,8 +104,16 @@ class TankEditScreen(BaseScreen):
             }
             for fuel in self.db.fuels()
         ]
+        items.append({"text": "+ New fuel or oil", "on_release": self._new_fuel})
         self._menu = MDDropdownMenu(caller=caller, items=items)
         self._menu.open()
+
+    def _new_fuel(self) -> None:
+        self._menu.dismiss()
+        previous = self.db.fuel(self.fuel_id)
+        self.manager.get_screen("settings").edit_fuel(
+            0, lambda fuel_id: self._pick_fuel(self.db.fuel(fuel_id), previous)
+        )
 
     def _pick_fuel(self, fuel, previous) -> None:
         self._menu.dismiss()

@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
+import unicodedata
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Iterable, Optional, Sequence
 
@@ -26,11 +28,7 @@ from ..core.models import (
     Vessel,
 )
 from ..core.tables import SoundingTable
-from ..core.vcf import MAX_DENSITY_KG_M3, MIN_DENSITY_KG_M3
-
-# The same range the calculation accepts, in kg/l.
-MIN_DENSITY = MIN_DENSITY_KG_M3 / 1000.0
-MAX_DENSITY = MAX_DENSITY_KG_M3 / 1000.0
+from ..core.vcf import PRODUCT_FUEL, PRODUCTS, density_range
 
 MIGRATIONS: tuple[str, ...] = (
     # 1: initial schema
@@ -93,6 +91,17 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE reading ADD COLUMN measured REAL;
     ALTER TABLE reading ADD COLUMN measured_kind TEXT;
     """,
+    # 3: a reading keeps the circumstances it was taken in
+    """
+    ALTER TABLE reading ADD COLUMN level_kind TEXT;
+    ALTER TABLE reading ADD COLUMN fuel_code TEXT;
+    ALTER TABLE reading ADD COLUMN trim_entered REAL;
+    ALTER TABLE fuel ADD COLUMN product TEXT NOT NULL DEFAULT 'fuel';
+    UPDATE reading SET
+        level_kind = (SELECT level_kind FROM tank WHERE tank.id = reading.tank_id),
+        fuel_code = (SELECT fuel.code FROM fuel JOIN tank ON tank.fuel_id = fuel.id
+                     WHERE tank.id = reading.tank_id);
+    """,
 )
 
 DEFAULT_FUELS = (
@@ -101,11 +110,33 @@ DEFAULT_FUELS = (
 )
 
 
+# Limits far above any real vessel. They keep a broken or malicious file from
+# storing something the app could not even start with.
+MAX_NAME = 60
+MAX_CODE = 12
+MAX_TANKS = 100
+MAX_TABLE_ROWS = 50_000
 COLOR_PATTERN = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?")
 
 
 class StorageError(ValueError):
     """Raised for user-facing storage problems (duplicates, bad values)."""
+
+
+def clean_name(value, what: str, limit: int = MAX_NAME) -> str:
+    """A name on one line, without invisible control characters."""
+    if not isinstance(value, (str, int, float)):
+        raise StorageError(f"{what} is not a text")
+    text = " ".join(str(value)[: limit * 20].split())
+    # Cc: control, Cs: broken halves of characters, Cf: invisible formatting
+    # such as marks that reverse the direction of the text.
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cs", "Cf"))
+    text = text.strip()
+    if not text:
+        raise StorageError(f"{what} is required")
+    if len(text) > limit:
+        raise StorageError(f"{what} is too long (at most {limit} characters)")
+    return text
 
 
 def _number(value, what: str) -> float:
@@ -115,6 +146,15 @@ def _number(value, what: str) -> float:
         raise StorageError(f"{what} is not a number") from exc
     if not math.isfinite(number):
         raise StorageError(f"{what} is not a number")
+    return number
+
+
+def _density(value, product: str) -> float:
+    """A density at 15 degC in kg/l the calculation accepts for the product."""
+    number = _number(value, "Density")
+    lowest, highest = (limit / 1000.0 for limit in density_range(product))
+    if not lowest <= number <= highest:
+        raise StorageError(f"Density must be within {lowest:.3f}..{highest:.3f} kg/l")
     return number
 
 
@@ -139,10 +179,31 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._tables: dict[int, Optional[SoundingTable]] = {}
+        self._depth = 0
         self._migrate()
 
     def close(self) -> None:
         self._conn.close()
+
+    @contextmanager
+    def transaction(self):
+        """All changes made inside are stored together or not at all.
+
+        Transactions may be nested; only the outermost one commits.
+        """
+        self._depth += 1
+        try:
+            yield
+        except BaseException:
+            if self._depth == 1:
+                self._conn.rollback()
+                self._tables.clear()
+            raise
+        else:
+            if self._depth == 1:
+                self._conn.commit()
+        finally:
+            self._depth -= 1
 
     # -- schema ------------------------------------------------------------
 
@@ -157,7 +218,7 @@ class Database:
         # Seeded on an empty table rather than once per migration, so an
         # interrupted first start cannot leave the app without fuel grades.
         if not self._conn.execute("SELECT 1 FROM fuel LIMIT 1").fetchone():
-            with self._conn:
+            with self.transaction():
                 self._conn.executemany(
                     "INSERT INTO fuel (code, name, density, color, position) "
                     "VALUES (?, ?, ?, ?, ?)",
@@ -173,7 +234,7 @@ class Database:
         return row["value"] if row else default
 
     def set_setting(self, key: str, value: str) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "INSERT INTO setting (key, value) VALUES (?, ?) "
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -186,7 +247,7 @@ class Database:
     def _fuel(row: sqlite3.Row) -> Fuel:
         return Fuel(
             row["id"], row["code"], row["name"], row["density"], row["color"],
-            row["position"],
+            row["position"], row["product"],
         )
 
     def fuels(self) -> list[Fuel]:
@@ -214,31 +275,31 @@ class Database:
         density: float,
         color: str,
         fuel_id: Optional[int] = None,
+        product: str = PRODUCT_FUEL,
     ) -> int:
-        code = code.strip().upper()
-        if not code:
-            raise StorageError("Fuel code is required")
+        if product not in PRODUCTS:
+            raise StorageError("Unknown kind of product")
+        code = clean_name(code, "Fuel code", MAX_CODE).upper()
+        name = clean_name(name, "Fuel name") if str(name).strip() else code
         if not isinstance(color, str) or not COLOR_PATTERN.fullmatch(color):
             raise StorageError("Colour must look like #F2A33A")
-        density = _number(density, "Density")
-        if not MIN_DENSITY <= density <= MAX_DENSITY:
-            raise StorageError(f"Density must be within {MIN_DENSITY:.3f}..{MAX_DENSITY:.3f} kg/l")
+        density = _density(density, product)
         try:
-            with self._conn:
+            with self.transaction():
                 if fuel_id is None:
                     position = self._conn.execute(
                         "SELECT COALESCE(MAX(position), -1) + 1 FROM fuel"
                     ).fetchone()[0]
                     cursor = self._conn.execute(
-                        "INSERT INTO fuel (code, name, density, color, position) "
-                        "VALUES (?, ?, ?, ?, ?)",
-                        (code, name.strip() or code, float(density), color, position),
+                        "INSERT INTO fuel (code, name, density, color, position, "
+                        "product) VALUES (?, ?, ?, ?, ?, ?)",
+                        (code, name, density, color, position, product),
                     )
                     return cursor.lastrowid
                 self._conn.execute(
-                    "UPDATE fuel SET code = ?, name = ?, density = ?, color = ? "
-                    "WHERE id = ?",
-                    (code, name.strip() or code, float(density), color, fuel_id),
+                    "UPDATE fuel SET code = ?, name = ?, density = ?, color = ?, "
+                    "product = ? WHERE id = ?",
+                    (code, name, density, color, product, fuel_id),
                 )
                 return fuel_id
         except sqlite3.IntegrityError as exc:
@@ -252,7 +313,7 @@ class Database:
             raise StorageError(f"Fuel grade is used by {used} tank(s)")
         if len(self.fuels()) <= 1:
             raise StorageError("At least one fuel grade must remain")
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM fuel WHERE id = ?", (fuel_id,))
 
     # -- vessels -----------------------------------------------------------
@@ -270,11 +331,9 @@ class Database:
         return Vessel(row["id"], row["name"], row["trim"]) if row else None
 
     def add_vessel(self, name: str) -> int:
-        name = name.strip()
-        if not name:
-            raise StorageError("Vessel name is required")
+        name = clean_name(name, "Vessel name")
         try:
-            with self._conn:
+            with self.transaction():
                 cursor = self._conn.execute(
                     "INSERT INTO vessel (name, created_at) VALUES (?, ?)",
                     (name, _now()),
@@ -285,7 +344,9 @@ class Database:
 
     def unique_vessel_name(self, name: str) -> str:
         """Return ``name`` or ``name (2)``, ``name (3)``... if it is taken."""
-        name = name.strip() or "Vessel"
+        name = (" ".join(name.split()) or "Vessel")
+        if len(name) > MAX_NAME - 6:  # leaves room for the number
+            name = name[: MAX_NAME - 6].strip()
         taken = {vessel.name.lower() for vessel in self.vessels()}
         candidate, counter = name, 1
         while candidate.lower() in taken:
@@ -294,11 +355,9 @@ class Database:
         return candidate
 
     def rename_vessel(self, vessel_id: int, name: str) -> None:
-        name = name.strip()
-        if not name:
-            raise StorageError("Vessel name is required")
+        name = clean_name(name, "Vessel name")
         try:
-            with self._conn:
+            with self.transaction():
                 self._conn.execute(
                     "UPDATE vessel SET name = ? WHERE id = ?", (name, vessel_id)
                 )
@@ -306,7 +365,7 @@ class Database:
             raise StorageError(f"Vessel {name} already exists") from exc
 
     def set_vessel_trim(self, vessel_id: int, trim: float) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "UPDATE vessel SET trim = ? WHERE id = ?", (float(trim), vessel_id)
             )
@@ -318,7 +377,7 @@ class Database:
                 "SELECT id FROM tank WHERE vessel_id = ?", (vessel_id,)
             )
         ]
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM vessel WHERE id = ?", (vessel_id,))
         for tank_id in tank_ids:
             self._tables.pop(tank_id, None)
@@ -355,16 +414,15 @@ class Database:
         return self._tank(row) if row else None
 
     @staticmethod
-    def _check_tank(name: str, mode: str, level_kind: str, density: float) -> str:
-        name = str(name).strip()
-        if not name:
-            raise StorageError("Tank name is required")
+    def _check_tank(
+        name: str, mode: str, level_kind: str, density: float, product: str
+    ) -> str:
+        name = clean_name(name, "Tank name")
         if mode not in MODES:
             raise StorageError(f"Unknown tank mode {mode}")
         if level_kind not in LEVEL_KINDS:
             raise StorageError(f"Unknown level kind {level_kind}")
-        if not MIN_DENSITY <= _number(density, "Density") <= MAX_DENSITY:
-            raise StorageError(f"Density must be within {MIN_DENSITY:.3f}..{MAX_DENSITY:.3f} kg/l")
+        _density(density, product)
         return name
 
     def add_tank(
@@ -380,11 +438,15 @@ class Database:
     ) -> int:
         if density is None:
             density = self.fuel(fuel_id).density
-        name = self._check_tank(name, mode, level_kind, density)
+        name = self._check_tank(
+            name, mode, level_kind, density, self.fuel(fuel_id).product
+        )
         capacity = _positive(capacity, "Capacity")
         height = _positive(height, "Height")
+        if len(self.tanks(vessel_id)) >= MAX_TANKS:
+            raise StorageError(f"A vessel can have at most {MAX_TANKS} tanks")
         try:
-            with self._conn:
+            with self.transaction():
                 position = self._conn.execute(
                     "SELECT COALESCE(MAX(position), -1) + 1 FROM tank "
                     "WHERE vessel_id = ?",
@@ -412,11 +474,13 @@ class Database:
         capacity: Optional[float] = None,
         height: Optional[float] = None,
     ) -> None:
-        name = self._check_tank(name, mode, level_kind, density)
+        name = self._check_tank(
+            name, mode, level_kind, density, self.fuel(fuel_id).product
+        )
         capacity = _positive(capacity, "Capacity")
         height = _positive(height, "Height")
         try:
-            with self._conn:
+            with self.transaction():
                 self._conn.execute(
                     "UPDATE tank SET name = ?, fuel_id = ?, mode = ?, "
                     "level_kind = ?, density = ?, capacity = ?, height = ? "
@@ -431,19 +495,19 @@ class Database:
         """Remember whether the level is entered as sounding or ullage."""
         if kind not in LEVEL_KINDS:
             raise StorageError(f"Unknown level kind {kind}")
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "UPDATE tank SET input_kind = ? WHERE id = ?", (kind, tank_id)
             )
 
     def set_tank_density(self, tank_id: int, density: float) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute(
                 "UPDATE tank SET density = ? WHERE id = ?", (float(density), tank_id)
             )
 
     def delete_tank(self, tank_id: int) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM tank WHERE id = ?", (tank_id,))
         self._tables.pop(tank_id, None)
 
@@ -456,7 +520,7 @@ class Database:
         index = ids.index(tank_id)
         target = max(0, min(len(ids) - 1, index + offset))
         ids.insert(target, ids.pop(index))
-        with self._conn:
+        with self.transaction():
             self._conn.executemany(
                 "UPDATE tank SET position = ? WHERE id = ?",
                 [(position, item) for position, item in enumerate(ids)],
@@ -466,9 +530,16 @@ class Database:
 
     def set_table(self, tank_id: int, rows: Iterable[Sequence[float]]) -> int:
         """Replace the tank's table with ``(trim, level, volume)`` rows."""
-        table = SoundingTable.from_rows(rows)  # validates and de-duplicates
+        rows = list(rows)
+        if len(rows) > MAX_TABLE_ROWS:
+            raise StorageError(f"A table can have at most {MAX_TABLE_ROWS} rows")
+        for trim, level, volume in rows:
+            _number(trim, "Trim")
+            if _number(level, "Level") < 0 or _number(volume, "Volume") < 0:
+                raise StorageError("Levels and volumes must not be negative")
+        table = SoundingTable.from_rows(rows)  # sorts and de-duplicates
         data = [(tank_id, *row) for row in table.rows()]
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM table_row WHERE tank_id = ?", (tank_id,))
             self._conn.executemany(
                 "INSERT INTO table_row (tank_id, trim, level, volume) "
@@ -479,7 +550,7 @@ class Database:
         return len(data)
 
     def clear_table(self, tank_id: int) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM table_row WHERE tank_id = ?", (tank_id,))
         self._tables[tank_id] = None
 
@@ -521,6 +592,9 @@ class Database:
             mass=row["mass"],
             measured=row["measured"],
             measured_kind=row["measured_kind"],
+            level_kind=row["level_kind"],
+            fuel_code=row["fuel_code"],
+            trim_entered=row["trim_entered"],
         )
 
     def add_reading(
@@ -536,14 +610,20 @@ class Database:
         taken_at: Optional[str] = None,
         measured: Optional[float] = None,
         measured_kind: Optional[str] = None,
+        trim_entered: Optional[float] = None,
     ) -> int:
-        with self._conn:
+        tank = self.tank(tank_id)
+        if tank is None:
+            raise StorageError("Tank not found")
+        with self.transaction():
             cursor = self._conn.execute(
                 "INSERT INTO reading (tank_id, taken_at, level, trim, temperature, "
-                "density, volume, vcf, mass, measured, measured_kind) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "density, volume, vcf, mass, measured, measured_kind, level_kind, "
+                "fuel_code, trim_entered) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (tank_id, taken_at or _now(), level, trim, temperature, density,
-                 volume, vcf, mass, measured, measured_kind),
+                 volume, vcf, mass, measured, measured_kind, tank.level_kind,
+                 self.fuel(tank.fuel_id).code, trim_entered),
             )
             return cursor.lastrowid
 
@@ -562,7 +642,7 @@ class Database:
         return [self._reading(row) for row in rows]
 
     def delete_reading(self, reading_id: int) -> None:
-        with self._conn:
+        with self.transaction():
             self._conn.execute("DELETE FROM reading WHERE id = ?", (reading_id,))
 
     # -- aggregated views --------------------------------------------------

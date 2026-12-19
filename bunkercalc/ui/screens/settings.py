@@ -11,6 +11,7 @@ from kivy.clock import Clock
 from kivy.logger import Logger
 from kivy.properties import BooleanProperty, StringProperty
 
+from ...core.vcf import PRODUCT_FUEL, PRODUCT_LUBE
 from ...data.db import StorageError
 from ...services import updater
 from ...services.files import IS_ANDROID
@@ -47,7 +48,10 @@ class SettingsScreen(BaseScreen):
         for fuel in self.db.fuels():
             row = InfoRow(
                 headline=fuel.name,
-                supporting=f"Default density {fuel.density:.4f} kg/l",
+                supporting=(
+                    f"{'Lube oil' if fuel.product == PRODUCT_LUBE else 'Fuel'}  ·  "
+                    f"default density {fuel.density:.4f} kg/l"
+                ),
                 badge=fuel.code,
                 badge_color=fuel.color,
                 trailing_icon="pencil-outline",
@@ -71,7 +75,8 @@ class SettingsScreen(BaseScreen):
 
     # -- fuel grades -------------------------------------------------------
 
-    def edit_fuel(self, fuel_id: int = 0) -> None:
+    def edit_fuel(self, fuel_id: int = 0, on_saved=None) -> None:
+        """Dialog for a fuel or oil grade; ``on_saved`` receives its id."""
         fuel = self.db.fuel(fuel_id) if fuel_id else None
         color = fuel.color if fuel else NEW_FUEL_COLORS[
             len(self.db.fuels()) % len(NEW_FUEL_COLORS)
@@ -83,12 +88,15 @@ class SettingsScreen(BaseScreen):
                 return "Density is not a number"
             shade = values["color"].strip() or color
             try:
-                self.db.save_fuel(
-                    values["code"], values["name"], density, shade, fuel_id or None
+                saved = self.db.save_fuel(
+                    values["code"], values["name"], density, shade, fuel_id or None,
+                    values["product"],
                 )
             except StorageError as exc:
                 return str(exc)
             self.refresh()
+            if on_saved:
+                on_saved(saved)
             return None
 
         def remove() -> None:
@@ -99,10 +107,16 @@ class SettingsScreen(BaseScreen):
             self.refresh()
 
         form(
-            "Fuel grade" if fuel else "New fuel grade",
+            "Fuel or oil" if fuel else "New fuel or oil",
             [
-                {"key": "code", "label": "Code, e.g. VLSFO", "text": fuel.code if fuel else ""},
-                {"key": "name", "label": "Name", "text": fuel.name if fuel else ""},
+                {
+                    "key": "product",
+                    "label": "Kind",
+                    "text": fuel.product if fuel else PRODUCT_FUEL,
+                    "options": [(PRODUCT_FUEL, "Fuel"), (PRODUCT_LUBE, "Lube oil")],
+                },
+                {"key": "code", "label": "Short name, e.g. VLSFO", "text": fuel.code if fuel else ""},
+                {"key": "name", "label": "Full name", "text": fuel.name if fuel else ""},
                 {
                     "key": "density",
                     "label": "Default density at 15 °C, kg/l",
@@ -216,7 +230,8 @@ class SettingsScreen(BaseScreen):
         except Exception as exc:
             Logger.exception("updater: could not start the installer")
             self._install_failed(f"Could not start the installer: {exc}")
-            webbrowser.open(release.apk_url)
+            # Not the file itself: it was just found unfit or not installable.
+            webbrowser.open(release.page_url)
 
     def _install_failed(self, text: str) -> None:
         self.update_status = text

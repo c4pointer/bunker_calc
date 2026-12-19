@@ -10,11 +10,12 @@ from ...core.calc import Measurement, measure, opposite_level
 from ...core.models import LEVEL_SOUNDING, LEVEL_ULLAGE, MODE_DIRECT
 from ...core.report import number, short_time, trimmed
 from ...core.vcf import (
+    PRODUCT_FUEL,
     CalculationError,
     normalize_density,
     volume_correction_factor,
 )
-from ..dialogs import parse_float, snack
+from ..dialogs import confirm, parse_float, snack
 from ..widgets import ValueField
 from .base import BaseScreen
 
@@ -46,12 +47,14 @@ class TankScreen(BaseScreen):
         self.table = None
         self.capacity: Optional[float] = None
         self.height_cm: Optional[float] = None  # reference height of the tank
+        self.product = PRODUCT_FUEL
         self.input_kind = LEVEL_SOUNDING  # what the level field holds now
         self.measurement: Optional[Measurement] = None
         self.fields: dict[str, ValueField] = {}
         self.order: list[str] = []
         self.active = ""
         self._fresh: set[str] = set()
+        self._edited = False  # whether anything was typed since opening
 
     def setup(self, tank_id: int = 0, **_params) -> None:
         self.tank_id = tank_id
@@ -65,6 +68,7 @@ class TankScreen(BaseScreen):
             return
         self.tank = tank
         fuel = self.db.fuel(tank.fuel_id)
+        self.product = fuel.product
         vessel = self.db.vessel(tank.vessel_id)
         self.table = self.db.table(tank.id) if tank.mode != MODE_DIRECT else None
         self.capacity = self.db.tank_capacity(tank)
@@ -142,6 +146,7 @@ class TankScreen(BaseScreen):
             box.add_widget(field)
         # Prefilled values are replaced by the first key press.
         self._fresh = {key for key in self.order if values[key]}
+        self._edited = False
         self.activate("level")
         self.build_keypad()
         self.recalculate()
@@ -158,10 +163,9 @@ class TankScreen(BaseScreen):
             return trimmed(last.volume, 3)
         if last.level is None:  # the tank was a direct one back then
             return ""
-        if not self._is_converted():
-            return trimmed(last.level, 4)
-        if last.measured is not None and last.measured_kind == self.input_kind:
-            return trimmed(last.measured, 4)
+        known = last.levels.get(self.input_kind)
+        if known is not None:
+            return trimmed(known, 4)
         return self._swapped_text(last.level)
 
     def build_keypad(self) -> None:
@@ -190,7 +194,7 @@ class TankScreen(BaseScreen):
         if field is None or self.tank is None:
             return False
         try:
-            density = round(normalize_density(parse_float(field.text)) / 1000.0, 6)
+            density = round(normalize_density(parse_float(field.text), self.product) / 1000.0, 6)
         except CalculationError:
             return False
         if abs(density - self.tank.density) < 1e-7:
@@ -280,6 +284,7 @@ class TankScreen(BaseScreen):
             if len(text) < MAX_LENGTH:
                 text = key if text == "0" else text + key
         self._fresh.discard(self.active)
+        self._edited = True
         field.text = text
         self.recalculate()
 
@@ -299,7 +304,7 @@ class TankScreen(BaseScreen):
         density = self._value("density")
         problem = ""
         try:
-            rho = normalize_density(density)
+            rho = normalize_density(density, self.product)
         except CalculationError as exc:
             self.fields["density"].invalid = True
             problem = str(exc)
@@ -325,7 +330,7 @@ class TankScreen(BaseScreen):
         temp = self._value("temp")
         if not problem:
             try:
-                volume_correction_factor(rho, temp)
+                volume_correction_factor(rho, temp, self.product)
             except CalculationError as exc:
                 self.fields["temp"].invalid = True
                 problem = str(exc)
@@ -342,6 +347,7 @@ class TankScreen(BaseScreen):
                 self.measurement = measure(
                     tank.mode, self.table, level, temp, density, trim or 0.0,
                     self.capacity if tank.mode == MODE_DIRECT else None,
+                    self.product,
                 )
             except CalculationError as exc:
                 self.fields["level"].invalid = True
@@ -381,6 +387,20 @@ class TankScreen(BaseScreen):
                 return  # only the density was meant to be saved
             snack(self.note_text or "Nothing to save")
             return
+        last = self.db.last_reading(self.tank.id)
+        if last is not None and not self._edited and not density_changed:
+            confirm(
+                "Save the same reading again?",
+                f"Nothing was changed since {short_time(last.taken_at)}. Saving "
+                "stores these values with the current time.",
+                self._store_reading,
+                yes="Save",
+            )
+        else:
+            self._store_reading()
+
+    def _store_reading(self) -> None:
+        measurement = self.measurement
         result = measurement.result
         self.db.add_reading(
             self.tank.id,
@@ -393,6 +413,7 @@ class TankScreen(BaseScreen):
             mass=result.mass_mt,
             measured=self._value("level") if self._is_converted() else None,
             measured_kind=self.input_kind if self._is_converted() else None,
+            trim_entered=self._value("trim") if "trim" in self.fields else None,
         )
         if "trim" in self.fields:
             self.db.set_vessel_trim(self.tank.vessel_id, self._value("trim") or 0.0)

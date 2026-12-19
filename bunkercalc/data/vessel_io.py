@@ -8,7 +8,9 @@ and for moving a vessel from one phone to another.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,11 +21,21 @@ from ..core.models import (
     MODE_TABLE,
     MODES,
 )
-from .db import Database, StorageError
+from .db import (
+    MAX_CODE,
+    MAX_NAME,
+    MAX_TABLE_ROWS,
+    MAX_TANKS,
+    Database,
+    StorageError,
+    clean_name,
+)
 
 FORMAT_NAME = "bunkercalc.vessel"
 FORMAT_VERSION = 1
 SEED_SETTING = "seeded"
+MAX_FILE = 20_000_000
+LEGACY_STEPS = 400  # x 100 000 SQLite steps; a real file needs a fraction
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "vessels"
 
 # Colours handed out to fuel grades created while importing a vessel file.
@@ -71,7 +83,7 @@ def export_vessel(db: Database, vessel_id: int) -> dict[str, Any]:
         "name": vessel.name,
         "fuels": [
             {"code": fuel.code, "name": fuel.name, "density": fuel.density,
-             "color": fuel.color}
+             "color": fuel.color, "product": fuel.product}
             for fuel in fuels.values()
             if fuel.code in used
         ],
@@ -84,15 +96,17 @@ def dumps(data: dict[str, Any]) -> str:
 
 
 def loads(text: str) -> dict[str, Any]:
+    if len(text) > MAX_FILE:
+        raise VesselFileError("The file is too large for a vessel file")
     try:
         data = json.loads(text)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise VesselFileError("File is not a BunkerCalc vessel file") from exc
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise VesselFileError("File is not a BunkerCalc vessel file")
     try:
         version = int(data.get("version", 0))
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise VesselFileError("File is not a BunkerCalc vessel file") from exc
     if version > FORMAT_VERSION:
         raise VesselFileError("Vessel file was made by a newer BunkerCalc version")
@@ -101,57 +115,154 @@ def loads(text: str) -> dict[str, Any]:
     return data
 
 
+@dataclass(frozen=True)
+class VesselSummary:
+    """What a vessel file would add, shown before it is imported."""
+
+    name: str
+    tanks: int
+    rows: int
+    warnings: tuple[str, ...] = ()
+
+
+def _real(value: Any, what: str) -> float:
+    """A finite number that was written as a number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise VesselFileError(f"{what} is not a number")
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise VesselFileError(f"{what} is not a number") from exc
+    if not math.isfinite(number):
+        raise VesselFileError(f"{what} is not a number")
+    return number
+
+
+def _curves(tank: dict[str, Any], label: str) -> list[tuple[float, float, float]]:
+    """Check the table of a tank and return its ``(trim, level, volume)`` rows."""
+    rows: list[tuple[float, float, float]] = []
+    curves = tank.get("table")
+    if curves is None:
+        return rows
+    if not isinstance(curves, list):
+        raise VesselFileError(f"{label}: the table is malformed")
+    trims = set()
+    for curve in curves:
+        if not isinstance(curve, dict):
+            raise VesselFileError(f"{label}: the table is malformed")
+        trim = _real(curve.get("trim", 0), f"{label}: trim")
+        levels, volumes = curve.get("levels"), curve.get("volumes")
+        if not isinstance(levels, list) or not isinstance(volumes, list):
+            raise VesselFileError(f"{label}: the table is malformed")
+        if len(levels) != len(volumes):
+            raise VesselFileError(
+                f"{label}: {len(levels)} levels but {len(volumes)} volumes"
+            )
+        if trim in trims or len(set(map(str, levels))) != len(levels):
+            raise VesselFileError(f"{label}: a level or a trim appears twice")
+        trims.add(trim)
+        if len(rows) + len(levels) > MAX_TABLE_ROWS:
+            raise VesselFileError(f"{label}: the table is too long")
+        for level, volume in zip(levels, volumes):
+            row = (trim, _real(level, f"{label}: level"), _real(volume, f"{label}: volume"))
+            if row[1] < 0 or row[2] < 0:
+                raise VesselFileError(f"{label}: levels and volumes must not be negative")
+            rows.append(row)
+    return rows
+
+
+def check_vessel(data: dict[str, Any]) -> VesselSummary:
+    """Check a vessel file completely without storing anything."""
+    warnings = [str(text) for text in data.get("warnings") or []][:20]
+    tanks = data["tanks"]
+    if len(tanks) > MAX_TANKS:
+        raise VesselFileError(f"The file has more than {MAX_TANKS} tanks")
+    names, total = set(), 0
+    for number, tank in enumerate(tanks, start=1):
+        if not isinstance(tank, dict):
+            raise VesselFileError(f"Tank {number} is malformed")
+        name = clean_name(tank.get("name"), f"The name of tank {number}")
+        if name.casefold() in names:
+            raise VesselFileError(f"Tank {name} appears twice")
+        names.add(name.casefold())
+        if tank.get("mode", MODE_TABLE) not in MODES:
+            raise VesselFileError(f"{name}: unknown kind of tank")
+        if tank.get("level_kind", LEVEL_SOUNDING) not in LEVEL_KINDS:
+            raise VesselFileError(f"{name}: unknown kind of levels")
+        _real(tank.get("density"), f"{name}: density")
+        for key in ("capacity", "height"):
+            if tank.get(key) is not None:
+                _real(tank[key], f"{name}: {key}")
+        rows = _curves(tank, name)
+        total += len(rows)
+        if tank.get("mode", MODE_TABLE) == MODE_TABLE and not rows:
+            warnings.append(f"{name} has no sounding table")
+        for trim in sorted({row[0] for row in rows}):
+            volumes = [row[2] for row in sorted(rows) if row[0] == trim]
+            rising = sum(b >= a for a, b in zip(volumes, volumes[1:]))
+            falling = sum(b <= a for a, b in zip(volumes, volumes[1:]))
+            if min(len(volumes) - 1 - rising, len(volumes) - 1 - falling) > 0:
+                warnings.append(f"{name}: the volume goes up and down, check its table")
+                break
+    name = clean_name(data.get("name") or "Vessel", "Vessel name", 4 * MAX_NAME)
+    return VesselSummary(name[:MAX_NAME], len(tanks), total, tuple(warnings))
+
+
 def _fuel_id(db: Database, code: str, declared: dict[str, dict]) -> int:
-    code = (code or "HFO").strip().upper()
+    code = clean_name(code or "HFO", "Fuel code", MAX_CODE).upper()
     fuel = db.fuel_by_code(code)
     if fuel is not None:
         return fuel.id
     spec = declared.get(code, {})
     color = spec.get("color") or _EXTRA_COLORS[len(db.fuels()) % len(_EXTRA_COLORS)]
     return db.save_fuel(
-        code, spec.get("name") or code, float(spec.get("density") or 0.95), color
+        code,
+        spec.get("name") or code,
+        float(spec.get("density") or 0.95),
+        color,
+        product=spec.get("product") or "fuel",
     )
 
 
 def import_vessel(
     db: Database, data: dict[str, Any], name: Optional[str] = None
 ) -> int:
-    """Create a vessel from a parsed vessel file and return its id."""
-    declared = {
-        str(fuel.get("code", "")).upper(): fuel
-        for fuel in data.get("fuels", [])
-        if isinstance(fuel, dict)
-    }
-    vessel_id = db.add_vessel(db.unique_vessel_name(name or str(data.get("name", ""))))
+    """Create a vessel from a parsed vessel file and return its id.
+
+    The file is checked first and stored in one step: either the complete
+    vessel appears or nothing changes.
+    """
     try:
-        for item in data["tanks"]:
-            mode = item.get("mode", MODE_TABLE)
-            level_kind = item.get("level_kind", LEVEL_SOUNDING)
-            if mode not in MODES or level_kind not in LEVEL_KINDS:
-                raise VesselFileError(f"Tank {item.get('name')!r} is malformed")
-            tank_id = db.add_tank(
-                vessel_id,
-                str(item["name"]),
-                _fuel_id(db, item.get("fuel", ""), declared),
-                mode=mode,
-                density=float(item["density"]),
-                level_kind=level_kind,
-                capacity=item.get("capacity"),
-                height=item.get("height"),
-            )
-            rows = [
-                (float(curve["trim"]), float(level), float(volume))
-                for curve in item.get("table") or []
-                for level, volume in zip(curve["levels"], curve["volumes"])
-            ]
-            if rows:
-                db.set_table(tank_id, rows)
-    except Exception as exc:  # whatever went wrong, leave no half-made vessel
-        db.delete_vessel(vessel_id)
-        if isinstance(exc, (VesselFileError, StorageError)):
-            raise
+        summary = check_vessel(data)
+        fuels = data.get("fuels") or []
+        if not isinstance(fuels, list):
+            raise VesselFileError("The fuel grades are malformed")
+        declared = {
+            str(fuel.get("code", "")).strip().upper(): fuel
+            for fuel in fuels
+            if isinstance(fuel, dict)
+        }
+        with db.transaction():
+            vessel_id = db.add_vessel(db.unique_vessel_name(name or summary.name))
+            for item in data["tanks"]:
+                tank_id = db.add_tank(
+                    vessel_id,
+                    item["name"],
+                    _fuel_id(db, item.get("fuel", ""), declared),
+                    mode=item.get("mode", MODE_TABLE),
+                    density=item["density"],
+                    level_kind=item.get("level_kind", LEVEL_SOUNDING),
+                    capacity=item.get("capacity"),
+                    height=item.get("height"),
+                )
+                rows = _curves(item, str(item["name"]))
+                if rows:
+                    db.set_table(tank_id, rows)
+            return vessel_id
+    except (VesselFileError, StorageError):
+        raise
+    except Exception as exc:
         raise VesselFileError(f"Vessel file is malformed: {exc}") from exc
-    return vessel_id
 
 
 def seed_defaults(db: Database) -> int:
@@ -179,7 +290,19 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
     """
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
+    warnings = []
+    steps = iter(range(LEGACY_STEPS))
     try:
+        # The file comes from outside: nothing in it may run or grow.
+        conn.execute("PRAGMA trusted_schema = OFF")
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1_000_000)
+        conn.set_progress_handler(lambda: next(steps, None) is None, 100_000)
+        for kind, sql in conn.execute("SELECT type, sql FROM sqlite_master"):
+            plain = (sql or "").upper()
+            if kind not in ("table", "index") or "VIRTUAL" in plain or (
+                "GENERATED" in plain or " AS (" in plain or " AS(" in plain
+            ):
+                raise VesselFileError("The database has parts BunkerCalc 1.x never made")
         names = [
             row[0]
             for row in conn.execute(
@@ -191,28 +314,36 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
             if tank_name in skip:
                 continue
             quoted = '"' + tank_name.replace('"', '""') + '"'
+            columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({quoted})")]
+            if "sound_id" not in columns or "volume" not in columns:
+                continue
+            if len(tanks) >= MAX_TANKS:
+                raise VesselFileError(f"The database has more than {MAX_TANKS} tanks")
             rows = conn.execute(
-                f"SELECT * FROM {quoted} ORDER BY sound_id"
+                f"SELECT * FROM {quoted} ORDER BY sound_id LIMIT {MAX_TABLE_ROWS + 1}"
             ).fetchall()
-            if not rows or "volume" not in rows[0].keys():
+            if not rows:
                 continue
             first = rows[0]
             keys = first.keys()
             density_row = rows[1] if len(rows) > 1 else first
             density = density_row["density"] if "density" in keys else None
+            if not density:
+                density = 0.95
+                warnings.append(f"{tank_name} has no density: 0.9500 is set, please check")
             direct = "type" in keys and first["type"] == 1
             tank: dict[str, Any] = {
                 "name": tank_name,
                 "fuel": "MDO" if "state" in keys and first["state"] == 1 else "HFO",
                 "mode": MODE_DIRECT if direct else MODE_TABLE,
                 "level_kind": LEVEL_SOUNDING,
-                "density": float(density or 0.95),
+                "density": float(density),
             }
             if not direct:
                 points = [
                     (float(row["sound_id"]), float(row["volume"]))
                     for row in rows
-                    if row["volume"] is not None
+                    if row["volume"] is not None and row["sound_id"] is not None
                 ]
                 tank["table"] = [
                     {
@@ -222,7 +353,9 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
                     }
                 ]
             tanks.append(tank)
-    except sqlite3.DatabaseError as exc:
+    except (sqlite3.Error, TypeError, ValueError) as exc:
+        if isinstance(exc, VesselFileError):
+            raise
         raise VesselFileError(f"Not a BunkerCalc 1.x database: {exc}") from exc
     finally:
         conn.close()
@@ -233,4 +366,5 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
         "version": FORMAT_VERSION,
         "name": name,
         "tanks": tanks,
+        "warnings": warnings,
     }

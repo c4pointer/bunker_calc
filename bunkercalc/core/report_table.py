@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, Sequence
 
-from .models import LEVEL_SOUNDING, TankStatus
-from .report import trimmed
+from .models import LEVEL_SOUNDING, LEVEL_ULLAGE, TankStatus
+from .report import reading_notes, trimmed
+from .vcf import PRODUCT_FUEL, PRODUCT_LUBE, PRODUCTS
 
 # title, attribute of ReportRow, decimals (None for text)
 COLUMNS = (
@@ -57,6 +58,7 @@ class ReportGroup:
     color: str
     rows: tuple[ReportRow, ...]
     totals: Totals
+    product: str = PRODUCT_FUEL
 
 
 DEFAULT_POSITION = "Chief Engineer / Officer in charge"
@@ -101,6 +103,22 @@ class BunkerReport:
     totals: Totals
     trim: str
     details: ReportDetails = ReportDetails()
+    notes: tuple[str, ...] = ()
+
+    @property
+    def method(self) -> str:
+        """How the figures were calculated."""
+        used = {group.product for group in self.groups} or {PRODUCT_FUEL}
+        names = {PRODUCT_FUEL: "54B (fuels)", PRODUCT_LUBE: "54D (lubricating oils)"}
+        if used == {PRODUCT_FUEL}:
+            tables = "Table 54B"
+        else:
+            tables = "Tables " if len(used) > 1 else "Table "
+            tables += " and ".join(names[product] for product in PRODUCTS if product in used)
+        return (
+            f"Volume corrected to 15 °C with ASTM D1250 {tables}. "
+            "Mass in metric tons in air: volume × VCF × (density − 0.0011)."
+        )
 
     @property
     def date_text(self) -> str:
@@ -111,17 +129,15 @@ def _row(status: TankStatus) -> ReportRow:
     tank, fuel, reading = status.tank, status.fuel, status.reading
     if reading is None:
         return ReportRow(tank.name, fuel.code, tank.density)
-    levels = {tank.level_kind: reading.level}
-    if reading.measured is not None and reading.measured_kind:
-        levels[reading.measured_kind] = reading.measured
+    levels = reading.levels
     return ReportRow(
         tank=tank.name,
         fuel=fuel.code,
         # The density the mass was calculated with, not a later setting.
         density=reading.density,
         measured=True,
-        sounding=levels.get(LEVEL_SOUNDING) if reading.level is not None else None,
-        ullage=levels.get("ullage") if reading.level is not None else None,
+        sounding=levels.get(LEVEL_SOUNDING),
+        ullage=levels.get(LEVEL_ULLAGE),
         temperature=reading.temperature,
         volume=reading.volume,
         vcf=reading.vcf,
@@ -166,10 +182,12 @@ def make_report(
         by_fuel.values(), key=lambda group: (group[0].fuel.position, group[0].fuel.id)
     ):
         fuel, rows = items[0].fuel, tuple(_row(item) for item in items)
-        groups.append(ReportGroup(fuel.code, fuel.name, fuel.color, rows, _totals(rows)))
+        groups.append(ReportGroup(fuel.code, fuel.name, fuel.color, rows, _totals(rows), fuel.product))
+    when = when or datetime.now()
     return BunkerReport(
         vessel=vessel,
-        when=when or datetime.now(),
+        when=when,
+        notes=tuple(reading_notes(statuses, when)),
         groups=tuple(groups),
         totals=_totals([row for group in groups for row in group.rows]),
         trim=_trim_text(statuses),

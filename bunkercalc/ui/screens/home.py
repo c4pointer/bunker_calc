@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from kivy.properties import BooleanProperty, StringProperty
+from kivy.properties import BooleanProperty, NumericProperty, StringProperty
+from kivymd.uix.menu import MDDropdownMenu
 
 from ...core.models import MODE_DIRECT
 from ...core.report import number, short_time, trimmed
+from ..dialogs import confirm
 from ..widgets import TankCard, TotalRow
 from .base import BaseScreen
 
@@ -30,10 +32,19 @@ class HomeScreen(BaseScreen):
     has_vessel = BooleanProperty(False)
     has_tanks = BooleanProperty(False)
     empty_text = StringProperty()
+    list_title = StringProperty("Tanks")
+    fuel_filter = NumericProperty(0)  # id of the only fuel shown, 0 for all
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._vessel_id = 0
+        self._menu = None
 
     def refresh(self) -> None:
         app = self.app
         self.has_vessel = bool(app.vessel_id)
+        if app.vessel_id != self._vessel_id:
+            self._vessel_id, self.fuel_filter = app.vessel_id, 0
         totals_box = self.ids.totals
         tank_box = self.ids.tank_list
         if not self.has_vessel:
@@ -46,11 +57,18 @@ class HomeScreen(BaseScreen):
         statuses = self.db.overview(app.vessel_id)
         self.has_tanks = bool(statuses)
         self.empty_text = "" if statuses else "This vessel has no tanks yet."
+        chosen = next((s.fuel for s in statuses if s.fuel.id == self.fuel_filter), None)
+        if chosen is None:  # the last tank with this fuel is gone
+            self.fuel_filter = 0
+        self.list_title = f"Tanks: {chosen.code} only" if chosen else "Tanks"
         _sync(
             totals_box,
             TotalRow,
             [
                 dict(
+                    fuel_id=total.fuel.id,
+                    selected=total.fuel.id == self.fuel_filter,
+                    dimmed=self.fuel_filter not in (0, total.fuel.id),
                     fuel_code=total.fuel.code,
                     fuel_color=total.fuel.color,
                     mass_text=f"{number(total.mass, 2)} MT",
@@ -62,6 +80,8 @@ class HomeScreen(BaseScreen):
         )
         cards = []
         for status in statuses:
+            if self.fuel_filter not in (0, status.fuel.id):
+                continue
             reading = status.reading
             if reading is None:
                 detail = f"Not measured yet  ·  {status.tank.density:.4f}"
@@ -96,8 +116,51 @@ class HomeScreen(BaseScreen):
             )
         _sync(tank_box, TankCard, cards)
 
-    def add_tank(self) -> None:
+    def toggle_filter(self, fuel_id: int) -> None:
+        """Show only the tanks with this fuel, or all of them again."""
+        self.fuel_filter = 0 if self.fuel_filter == fuel_id else fuel_id
+        self.refresh()
+
+    # -- adding things -----------------------------------------------------
+
+    def open_add_menu(self, caller) -> None:
+        actions = [("New vessel", self.add_vessel)]
         if self.app.vessel_id:
-            self.app.go("tank_edit", tank_id=0)
-        else:
-            self.app.go("vessels")
+            actions = [
+                ("New tank", self.add_tank),
+                ("New fuel or oil", self.add_fuel),
+                *actions,
+            ]
+        self._menu = MDDropdownMenu(
+            caller=caller,
+            items=[
+                {"text": text, "on_release": lambda action=action: self._run(action)}
+                for text, action in actions
+            ],
+        )
+        self._menu.open()
+
+    def _run(self, action) -> None:
+        self._menu.dismiss()
+        action()
+
+    def add_tank(self) -> None:
+        self.app.go("tank_edit", tank_id=0, fuel_id=self.fuel_filter)
+
+    def add_vessel(self) -> None:
+        self.manager.get_screen("vessels").new_vessel()
+
+    def add_fuel(self) -> None:
+        """A fuel shows up in the totals with its first tank, so offer one."""
+
+        def saved(fuel_id: int) -> None:
+            fuel = self.db.fuel(fuel_id)
+            confirm(
+                f"{fuel.code} is added",
+                "Add a tank with it now?",
+                lambda: self.app.go("tank_edit", tank_id=0, fuel_id=fuel_id),
+                yes="Add tank",
+                no="Later",
+            )
+
+        self.manager.get_screen("settings").edit_fuel(0, saved)

@@ -6,6 +6,7 @@ from typing import Callable, Optional, Sequence
 
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
+from kivy.utils import escape_markup
 from kivymd.app import MDApp
 from kivymd.uix.button import MDButton, MDButtonText
 from kivymd.uix.dialog import (
@@ -39,7 +40,7 @@ def snack(text: str) -> None:
     if not text:
         return
     MDSnackbar(
-        MDSnackbarText(text=text),
+        MDSnackbarText(text=escape_markup(text)),
         y=dp(24),
         pos_hint={"center_x": 0.5},
         size_hint_x=0.92,
@@ -59,8 +60,8 @@ def message(title: str, text: str, on_close: Optional[Callable] = None) -> MDDia
             on_close()
 
     dialog = MDDialog(
-        MDDialogHeadlineText(text=title),
-        MDDialogSupportingText(text=text),
+        MDDialogHeadlineText(text=escape_markup(title)),
+        MDDialogSupportingText(text=escape_markup(text)),
         MDDialogButtonContainer(Widget(), _button("OK", close), spacing="8dp"),
     )
     dialog.open()
@@ -79,8 +80,8 @@ def confirm(
         on_yes()
 
     dialog = MDDialog(
-        MDDialogHeadlineText(text=title),
-        MDDialogSupportingText(text=text),
+        MDDialogHeadlineText(text=escape_markup(title)),
+        MDDialogSupportingText(text=escape_markup(text)),
         MDDialogButtonContainer(
             Widget(),
             _button(no, lambda *_: dialog.dismiss()),
@@ -102,14 +103,24 @@ def form(
 ) -> MDDialog:
     """Dialog with text fields.
 
-    Every field is a dict with ``key`` and ``label`` and optionally ``text``
-    and ``numeric``. ``on_ok`` receives ``{key: text}`` and returns an error
+    Every field is a dict with ``key`` and ``label`` and optionally ``text``,
+    ``numeric`` or ``options``, a list of ``(value, label)`` to choose from. ``on_ok`` receives ``{key: text}`` and returns an error
     message to keep the dialog open, or ``None`` to close it. ``extra`` adds a
     third button, for example ("Delete", callback).
     """
     inputs: dict[str, MDTextField] = {}
+    choices: dict = {}
     widgets = []
     for spec in fields:
+        if spec.get("options"):
+            from .widgets import ChoiceRow, SectionTitle
+
+            choice = ChoiceRow()  # has to exist before it can take the options
+            choice.value = spec["text"]
+            choice.options = spec["options"]
+            choices[spec["key"]] = choice
+            widgets += [SectionTitle(text=spec["label"]), choice]
+            continue
         field = MDTextField(
             MDTextFieldHintText(text=spec["label"]),
             mode="outlined",
@@ -131,7 +142,9 @@ def form(
     widgets.append(error)
 
     def accept(*_args) -> None:
-        problem = on_ok({key: field.text for key, field in inputs.items()})
+        values = {key: field.text for key, field in inputs.items()}
+        values.update((key, choice.value) for key, choice in choices.items())
+        problem = on_ok(values)
         if problem:
             error.text = problem
         else:
@@ -148,9 +161,9 @@ def form(
         _button("Cancel", lambda *_: dialog.dismiss()),
         _button(ok, accept, style="filled"),
     ]
-    parts = [MDDialogHeadlineText(text=title)]
+    parts = [MDDialogHeadlineText(text=escape_markup(title))]
     if text:
-        parts.append(MDDialogSupportingText(text=text))
+        parts.append(MDDialogSupportingText(text=escape_markup(text)))
     parts += [
         MDDialogContentContainer(*widgets, orientation="vertical", spacing="12dp"),
         MDDialogButtonContainer(*buttons, spacing="8dp"),

@@ -161,6 +161,68 @@ def test_main_flows(tmp_path):
         if kept is not None:
             open(package, "wb").write(kept)
 
+    def fuels_filter_the_tanks():
+        home = screen("home")
+        rows = {row.fuel_code: row for row in home.ids.totals.children}
+        shown = lambda: {card.fuel_code for card in home.ids.tank_list.children}
+        rows["MDO"].dispatch("on_release")
+        assert shown() == {"MDO"} and len(home.ids.tank_list.children) == 3
+        assert rows["MDO"].selected and rows["HFO"].dimmed
+        assert home.list_title == "Tanks: MDO only"
+        app.open_tank(home.ids.tank_list.children[0].tank_id)
+        app.back()
+        assert shown() == {"MDO"}  # still filtered when coming back
+        home.add_tank()
+        assert screen("tank_edit").fuel_text.startswith("MDO")
+        app.back()
+        rows["HFO"].dispatch("on_release")
+        assert shown() == {"HFO"} and len(home.ids.tank_list.children) == 14
+        rows["HFO"].dispatch("on_release")  # the same again: all tanks
+        assert len(home.ids.tank_list.children) == 17 and home.list_title == "Tanks"
+
+    def lube_oil_is_calculated_as_oil():
+        home, calc = screen("home"), screen("tank")
+        home.open_add_menu(home)
+        home._menu.dismiss()
+        home.add_fuel()  # the dialog with the kind of product opens
+        oil = app.db.save_fuel("LO", "Lube oil", 0.9, "#BA68C8", product="lube")
+        tank = app.db.add_tank(app.vessel_id, "LO day", oil, mode=MODE_DIRECT)
+        app.home()
+        assert "LO" in {row.fuel_code for row in home.ids.totals.children}
+        app.open_tank(tank)
+        keys("10")
+        calc.activate("temp")
+        keys("60")
+        assert "VCF 0.9683" in calc.note_text  # Table 54D, not 54B
+        app.home()
+        app.db.delete_tank(tank)
+        app.db.delete_fuel(oil)
+        home.refresh()
+
+    def text_in_dialogs_is_never_markup():
+        from bunkercalc.ui import dialogs
+
+        bad = "[font=nofont]x[/font]"
+        dialogs.snack(bad)
+        dialogs.confirm(bad, bad, lambda: None).dismiss()
+        dialogs.message(bad, bad).dismiss()
+        dialogs.form(bad, [], lambda values: None, text=bad).dismiss()
+
+    def same_reading_is_not_saved_by_accident():
+        calc = screen("tank")
+        tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "4S")
+        app.open_tank(tank.id)
+        keys("100")
+        calc.save()
+        app.open_tank(tank.id)
+        calc.save()  # asks first
+        assert len(app.db.readings(tank.id)) == 1 and app.manager.current == "tank"
+        calc._store_reading()
+        assert len(app.db.readings(tank.id)) == 2
+        for reading in app.db.readings(tank.id):
+            app.db.delete_reading(reading.id)
+        app.home()
+
     def density_belongs_to_the_tank():
         """It can be set without a level, and no reading is made of it."""
         tanks = {t.name: t for t in app.db.tanks(app.vessel_id)}
@@ -438,6 +500,10 @@ def test_main_flows(tmp_path):
         home_cards_follow_the_vessel,
         bundled_vessel,
         update_is_noticed_once,
+        fuels_filter_the_tanks,
+        lube_oil_is_calculated_as_oil,
+        text_in_dialogs_is_never_markup,
+        same_reading_is_not_saved_by_accident,
         density_belongs_to_the_tank,
         level_field_swaps_to_ullage,
         saved_reading_is_shown_again,
@@ -472,4 +538,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 13
+    assert len(done) == 17

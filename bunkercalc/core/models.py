@@ -22,6 +22,7 @@ class Fuel:
     density: float  # default density at 15 degC, kg/l
     color: str  # "#RRGGBB"
     position: int = 0
+    product: str = "fuel"  # "fuel" or "lube", selects the correction table
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,25 @@ class Reading:
     # the ullage for a sounding table and the other way round.
     measured: Optional[float] = None  # cm
     measured_kind: Optional[str] = None
+    # How things were when the reading was taken; the tank may change later.
+    level_kind: Optional[str] = None
+    fuel_code: Optional[str] = None
+    trim_entered: Optional[float] = None  # for tanks with trim columns
+
+    @property
+    def levels(self) -> dict[str, float]:
+        """Known levels in cm by kind, "sounding" and "ullage"."""
+        found = {}
+        if self.level is not None and self.level_kind:
+            found[self.level_kind] = self.level
+        if self.measured is not None and self.measured_kind:
+            found[self.measured_kind] = self.measured
+        return found
+
+    @property
+    def trim_clamped(self) -> bool:
+        """Whether the entered trim was outside the table."""
+        return self.trim_entered is not None and abs(self.trim_entered - self.trim) > 1e-9
 
 
 @dataclass(frozen=True)

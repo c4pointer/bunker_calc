@@ -6,6 +6,7 @@ import os
 import re
 from typing import Optional
 
+from kivy.logger import Logger
 from kivymd.uix.menu import MDDropdownMenu
 
 from ...data import vessel_io
@@ -132,9 +133,33 @@ class VesselsScreen(BaseScreen):
                 vessel_data = self._read_legacy(data, filename)
             else:
                 vessel_data = vessel_io.loads(data.decode("utf-8-sig", "replace"))
+            summary = vessel_io.check_vessel(vessel_data)
+        except Exception as exc:  # the file may be broken in any way
+            self._import_failed(exc)
+            return
+        lines = [f"{summary.tanks} tanks, {summary.rows} table rows."]
+        if summary.warnings:
+            lines += ["", "Please check:", *summary.warnings[:6]]
+            if len(summary.warnings) > 6:
+                lines.append(f"... and {len(summary.warnings) - 6} more")
+        confirm(
+            f"Import {summary.name}?",
+            "\n".join(lines),
+            lambda: self._import(vessel_data),
+            yes="Import",
+        )
+
+    @staticmethod
+    def _import_failed(exc: Exception) -> None:
+        if not isinstance(exc, (vessel_io.VesselFileError, StorageError)):
+            Logger.exception("vessels: import failed")
+        snack(str(exc)[:200] or "The file cannot be imported")
+
+    def _import(self, vessel_data: dict) -> None:
+        try:
             vessel_id = vessel_io.import_vessel(self.db, vessel_data)
-        except (vessel_io.VesselFileError, StorageError) as exc:
-            snack(str(exc))
+        except Exception as exc:
+            self._import_failed(exc)
             return
         vessel = self.db.vessel(vessel_id)
         snack(f"{vessel.name} imported")

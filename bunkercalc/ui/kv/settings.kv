@@ -58,7 +58,7 @@
                         on_value: root.set_theme(self.value)
 
                     SectionTitle:
-                        text: "Fuel grades"
+                        text: "Fuels and oils"
 
                 MDBoxLayout:
                     id: fuels
@@ -79,7 +79,7 @@
                             icon: "plus"
 
                         MDButtonText:
-                            text: "Add fuel grade"
+                            text: "Add fuel or oil"
 
                     MDDivider:
 
@@ -122,7 +122,8 @@
 
                     MDLabel:
                         text:
-                            "Volume is corrected to 15 °C with ASTM D1250 Table 54B. " \
+                            "Volume is corrected to 15 °C with ASTM D1250: Table 54B " \
+                            "for fuels, 54D for lube oils. " \
                             "Mass is in metric tons in air: " \
                             "volume x VCF x (density - 0.0011)."
                         adaptive_height: True

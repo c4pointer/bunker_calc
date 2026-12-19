@@ -114,6 +114,12 @@
 <TotalRow>:
     adaptive_height: True
     spacing: dp(12)
+    padding: dp(8), dp(6)
+    radius: [dp(12)]
+    opacity: .45 if root.dimmed else 1
+    theme_bg_color: "Custom"
+    md_bg_color: (1, 1, 1, .14) if root.selected else app.theme_cls.transparentColor
+    on_release: app.root.get_screen("home").toggle_filter(root.fuel_id)
 
     FuelBadge:
         text: root.fuel_code

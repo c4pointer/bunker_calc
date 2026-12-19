@@ -12,6 +12,9 @@ Mass in air (metric tons) follows the usual bunker survey practice:
 
 where 0.0011 t/m3 converts density in vacuum to density in air (Table 56).
 
+Lubricating oils expand differently and use Table 54D, where alpha is simply
+0.6278 / rho15.
+
 The module is pure Python on purpose: it must be importable and testable
 without Kivy.
 """
@@ -21,6 +24,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+PRODUCT_FUEL = "fuel"
+PRODUCT_LUBE = "lube"
+PRODUCTS = (PRODUCT_FUEL, PRODUCT_LUBE)
+# Name of the correction table for each product group.
+TABLES = {PRODUCT_FUEL: "54B", PRODUCT_LUBE: "54D"}
+
 STANDARD_TEMP_C = 15.0
 # Density-in-vacuum to density-in-air correction, t/m3 (ASTM Table 56).
 AIR_BUOYANCY_T_M3 = 0.0011
@@ -28,6 +37,10 @@ AIR_BUOYANCY_T_M3 = 0.0011
 # Density range covered by Table 54B, kg/m3 at 15 degC.
 MIN_DENSITY_KG_M3 = 653.0
 MAX_DENSITY_KG_M3 = 1075.0
+# Table 54D, lubricating oils.
+MIN_LUBE_KG_M3 = 800.0
+MAX_LUBE_KG_M3 = 1164.0
+LUBE_K1 = 0.6278
 
 # Observed temperature range accepted by the calculator, degC.
 MIN_TEMP_C = -20.0
@@ -54,7 +67,14 @@ class MassResult:
     mass_mt: float
 
 
-def normalize_density(density: float) -> float:
+def density_range(product: str = PRODUCT_FUEL) -> tuple[float, float]:
+    """Densities at 15 degC covered by the table of a product group, kg/m3."""
+    if product == PRODUCT_LUBE:
+        return MIN_LUBE_KG_M3, MAX_LUBE_KG_M3
+    return MIN_DENSITY_KG_M3, MAX_DENSITY_KG_M3
+
+
+def normalize_density(density: float, product: str = PRODUCT_FUEL) -> float:
     """Return density at 15 degC in kg/m3.
 
     Accepts either kg/l (for example ``0.9588``) or kg/m3 (``958.8``).
@@ -67,17 +87,21 @@ def normalize_density(density: float) -> float:
         raise CalculationError("Density must be positive")
     if value < _KG_PER_LITRE_LIMIT:
         value *= 1000.0
-    if not MIN_DENSITY_KG_M3 <= value <= MAX_DENSITY_KG_M3:
+    lowest, highest = density_range(product)
+    if not lowest <= value <= highest:
         raise CalculationError(
-            f"Density {value:.1f} kg/m3 is outside "
-            f"{MIN_DENSITY_KG_M3:.0f}-{MAX_DENSITY_KG_M3:.0f} kg/m3"
+            f"Density {value:.1f} kg/m3 is outside {lowest:.0f}-{highest:.0f} kg/m3"
         )
     return value
 
 
-def thermal_expansion_coefficient(density15_kg_m3: float) -> float:
-    """Thermal expansion coefficient at 15 degC (1/degC), Table 54B."""
-    rho = normalize_density(density15_kg_m3)
+def thermal_expansion_coefficient(
+    density15_kg_m3: float, product: str = PRODUCT_FUEL
+) -> float:
+    """Thermal expansion coefficient at 15 degC (1/degC), Table 54B or 54D."""
+    rho = normalize_density(density15_kg_m3, product)
+    if product == PRODUCT_LUBE:
+        return round(LUBE_K1 / rho, 7)
     if rho <= 770.5:  # gasolines
         alpha = 346.4228 / rho**2 + 0.4388 / rho
     elif rho <= 787.5:  # transition zone
@@ -89,7 +113,9 @@ def thermal_expansion_coefficient(density15_kg_m3: float) -> float:
     return round(alpha, 7)
 
 
-def volume_correction_factor(density15_kg_m3: float, temperature_c: float) -> float:
+def volume_correction_factor(
+    density15_kg_m3: float, temperature_c: float, product: str = PRODUCT_FUEL
+) -> float:
     """VCF from the observed temperature to 15 degC, rounded to 4 decimals."""
     try:
         temp = float(temperature_c)
@@ -99,18 +125,23 @@ def volume_correction_factor(density15_kg_m3: float, temperature_c: float) -> fl
         raise CalculationError(
             f"Temperature must be within {MIN_TEMP_C:.0f}..{MAX_TEMP_C:.0f} degC"
         )
-    alpha = thermal_expansion_coefficient(density15_kg_m3)
+    alpha = thermal_expansion_coefficient(density15_kg_m3, product)
     delta = temp - STANDARD_TEMP_C
     return round(math.exp(-alpha * delta * (1 + 0.8 * alpha * delta)), 4)
 
 
-def weight_correction_factor(density15_kg_m3: float) -> float:
+def weight_correction_factor(
+    density15_kg_m3: float, product: str = PRODUCT_FUEL
+) -> float:
     """Density in air, t/m3."""
-    return normalize_density(density15_kg_m3) / 1000.0 - AIR_BUOYANCY_T_M3
+    return normalize_density(density15_kg_m3, product) / 1000.0 - AIR_BUOYANCY_T_M3
 
 
 def calculate_mass(
-    volume_observed_m3: float, density15: float, temperature_c: float
+    volume_observed_m3: float,
+    density15: float,
+    temperature_c: float,
+    product: str = PRODUCT_FUEL,
 ) -> MassResult:
     """Convert an observed volume into standard volume and metric tons in air."""
     try:
@@ -119,9 +150,9 @@ def calculate_mass(
         raise CalculationError("Volume is not a number") from exc
     if not math.isfinite(volume) or volume < 0:
         raise CalculationError("Volume must not be negative")
-    rho = normalize_density(density15)
-    vcf = volume_correction_factor(rho, temperature_c)
-    wcf = weight_correction_factor(rho)
+    rho = normalize_density(density15, product)
+    vcf = volume_correction_factor(rho, temperature_c, product)
+    wcf = weight_correction_factor(rho, product)
     volume15 = volume * vcf
     return MassResult(
         volume_observed_m3=volume,

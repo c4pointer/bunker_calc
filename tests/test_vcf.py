@@ -101,3 +101,21 @@ def test_version_1_truncated_temperatures_below_15_degrees():
     correct = vcf.calculate_mass(100.0, 0.86, 10).mass_mt
     assert old == pytest.approx(as_eleven, abs=0.006)
     assert correct > old
+
+
+def test_lubricating_oils_use_table_54d():
+    """alpha = 0.6278 / rho for lubricating oils."""
+    assert vcf.thermal_expansion_coefficient(900, "lube") == round(0.6278 / 900, 7)
+    delta, alpha = 45.0, 0.6278 / 900
+    expected = math.exp(-alpha * delta * (1 + 0.8 * alpha * delta))
+    oil = vcf.volume_correction_factor(900, 60, "lube")
+    assert oil == pytest.approx(expected, abs=5e-5)
+    assert oil > vcf.volume_correction_factor(900, 60, "fuel")  # expands less
+    assert vcf.volume_correction_factor(900, 15, "lube") == 1.0
+
+
+def test_density_range_depends_on_the_product():
+    assert vcf.normalize_density(1.10, "lube") == pytest.approx(1100)
+    for density, product in ((1.10, "fuel"), (0.75, "lube"), (1.2, "lube")):
+        with pytest.raises(vcf.CalculationError):
+            vcf.normalize_density(density, product)

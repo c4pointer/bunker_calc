@@ -24,7 +24,8 @@ packaged for Android with Buildozer.
   column or one column per trim. A preview is shown before anything is saved.
 - **Vessels are files.** Export a vessel with all tanks and tables and import
   it on another phone. Databases of BunkerCalc 1.x (`.db`) can be imported too.
-- **Fuel grades are configurable** (HFO and MDO out of the box).
+- **Fuels and lubricating oils are configurable** (HFO and MDO out of the box).
+  Tap one at the top of the tank list to see only its tanks.
 - **Reading history** per tank.
 - **Bunker report** as PDF, Excel or CSV with every tank, totals per fuel and a
   grand total, made offline on the phone.
@@ -44,7 +45,8 @@ MT    = V_observed * VCF * (rho15 - 0.0011)
 
 `rho15` is the density at 15 °C in kg/m3, and 0.0011 t/m3 converts density in
 vacuum to density in air. The constants `K0`, `K1` depend on the product group
-(for fuel oils `K0 = 186.9696`, `K1 = 0.4862`). See `bunkercalc/core/vcf.py`.
+(for fuel oils `K0 = 186.9696`, `K1 = 0.4862`). Lubricating oils use Table 54D,
+`alpha = 0.6278 / rho15`. See `bunkercalc/core/vcf.py`.
 
 ## Project layout
 
@@ -127,8 +129,8 @@ tools/emulator.sh shot /tmp/screen.png
 Android only installs an update over an existing app when it is signed with
 the same key and has a higher version code, so release builds need the
 keystore. The release job reads it from the secrets `KEYSTORE_B64`,
-`KEYSTORE_PASSWORD` and `KEY_ALIAS` of the `release` environment; no other
-job has access to them.
+`KEYSTORE_PASSWORD` and `KEY_ALIAS` of the `release` environment. Only the
+signing job sees them; the job that builds the APK does not.
 
 ## Contact
 

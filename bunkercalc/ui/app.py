@@ -30,7 +30,7 @@ from .compat import patch_kivymd_ripple
 patch_kivymd_ripple()  # must run before any KivyMD card is created
 
 from . import widgets  # noqa: E402,F401  (registers widget classes for kv)
-from .dialogs import snack  # noqa: E402
+from .dialogs import message, snack  # noqa: E402
 from .screens.history import HistoryScreen  # noqa: E402
 from .screens.home import HomeScreen  # noqa: E402
 from .screens.import_preview import ImportScreen  # noqa: E402
@@ -55,6 +55,8 @@ SCREENS = (
 )
 SPLASH_COLOR = "#0E1B2A"  # android.presplash_color in buildozer.spec
 FRAMES_UNDER_SPLASH = 2
+STARTS_SETTING = "unfinished_starts"
+MAX_FAILED_STARTS = 2
 BACK_KEYS = (27, 1001)  # Escape on desktop, Back on Android
 
 
@@ -87,6 +89,7 @@ class BunkerCalcApp(MDApp):
         self._db_path = db_path
         self._history: list[str] = []
         self.updated = False
+        self.safe_start = False
         self.db: Database = None  # type: ignore[assignment]
         self.manager: MDScreenManager = None  # type: ignore[assignment]
 
@@ -115,6 +118,13 @@ class BunkerCalcApp(MDApp):
         vessels = self.db.vessels()
         if self.db.vessel(stored) is None:
             stored = vessels[0].id if vessels else 0
+        # Counted up here and cleared once the app is on the screen. A vessel
+        # that keeps the app from starting must not lock the user out.
+        failed = int(self.db.get_setting(STARTS_SETTING, "0") or 0)
+        self.db.set_setting(STARTS_SETTING, str(failed + 1))
+        self.safe_start = failed >= MAX_FAILED_STARTS
+        if self.safe_start:
+            stored = 0
         self.select_vessel(stored, navigate=False)
         return self.manager
 
@@ -122,6 +132,13 @@ class BunkerCalcApp(MDApp):
         Window.bind(on_keyboard=self._on_keyboard)
         self.manager.current_screen.refresh()
         self._note_device()
+        if self.safe_start:
+            self.go("vessels")
+            message(
+                "Choose a vessel",
+                "BunkerCalc could not start properly the last times, so no vessel "
+                "is opened. If it happens with one vessel only, delete that one.",
+            )
         report = crashlog.previous_report()
         if report:
             # Shown without any tap: taps may be what crashes the app.
@@ -169,6 +186,7 @@ class BunkerCalcApp(MDApp):
 
     def _started(self, curtain) -> None:
         Window.remove_widget(curtain)
+        self.db.set_setting(STARTS_SETTING, "0")
         if self.updated:
             snack(f"Updated to {self.version}")
 

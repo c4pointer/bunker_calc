@@ -69,19 +69,19 @@
                     padding: dp(4), 0, 0, 0
 
                     SectionTitle:
-                        text: "Tanks"
+                        text: root.list_title
                         pos_hint: {"center_y": .5}
 
                     MDButton:
                         style: "text"
                         pos_hint: {"center_y": .5}
-                        on_release: root.add_tank()
+                        on_release: root.open_add_menu(self)
 
                         MDButtonIcon:
                             icon: "plus"
 
                         MDButtonText:
-                            text: "Add tank" if root.has_vessel else "Add vessel"
+                            text: "Add"
 
                 OptionalLabel:
                     text: root.empty_text

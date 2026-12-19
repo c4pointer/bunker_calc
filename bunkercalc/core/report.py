@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, Sequence
 
 from .models import FuelTotal, TankStatus
@@ -37,6 +37,42 @@ def measured_note(reading) -> str:
     return f"{reading.measured_kind} {trimmed(reading.measured, 2)} cm"
 
 
+def reading_notes(statuses: Sequence[TankStatus], when: datetime) -> list[str]:
+    """What a reader of the report has to know about the readings in it."""
+    notes, old, later = [], [], []
+    for status in statuses:
+        reading, name = status.reading, status.tank.name
+        if reading is None:
+            continue
+        if reading.trim_clamped:
+            notes.append(
+                f"{name}: trim {trimmed(reading.trim_entered, 2)} m is outside the "
+                f"table, calculated with {trimmed(reading.trim, 2)} m"
+            )
+        if reading.fuel_code and reading.fuel_code != status.fuel.code:
+            notes.append(
+                f"{name}: measured as {reading.fuel_code}, the tank was changed to "
+                f"{status.fuel.code} later"
+            )
+        try:
+            taken = datetime.fromisoformat(reading.taken_at)
+        except ValueError:
+            continue
+        if taken < when - timedelta(hours=24):
+            old.append((taken, name))
+        elif taken > when + timedelta(minutes=1):
+            later.append((taken, name))
+    if old:
+        oldest = min(old)[0].strftime("%d %b %Y %H:%M")
+        names = ", ".join(name for _, name in old)
+        notes.append(f"Measured more than 24 h before the report (oldest {oldest}): {names}")
+    if later:
+        notes.append(
+            "Measured after the report date: " + ", ".join(name for _, name in later)
+        )
+    return notes
+
+
 def build_report(
     vessel_name: str,
     statuses: Sequence[TankStatus],
@@ -67,7 +103,7 @@ def build_report(
             lines.append(
                 f"  {status.tank.name}: {level}{trimmed(reading.temperature, 1)} C, "
                 f"{reading.density:.4f}, {number(reading.volume, 3)} m3, "
-                f"{number(reading.mass, 3)} MT"
+                f"{number(reading.mass, 3)} MT, {short_time(reading.taken_at)}"
             )
         lines.append("")
     if not totals:
@@ -77,4 +113,7 @@ def build_report(
             f"TOTAL: {number(sum(total.mass for total in totals), 3)} MT / "
             f"{number(sum(total.volume for total in totals), 3)} m3"
         )
+    notes = reading_notes(statuses, when)
+    if notes:
+        lines += ["", "Notes:", *(f"- {note}" for note in notes)]
     return "\n".join(lines).rstrip() + "\n"

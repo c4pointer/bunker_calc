@@ -56,6 +56,21 @@
                     id: unit
                     on_value: root.unit_changed(self.value)
 
+                MDBoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.separator else 0
+                    opacity: 1 if root.separator else 0
+                    disabled: not root.separator
+                    spacing: dp(14)
+
+                    SectionTitle:
+                        text: "Numbers in the file"
+
+                    ChoiceRow:
+                        id: separator
+                        on_value: root.separator_changed(self.value)
+
                 SectionTitle:
                     text: "Levels are"
 

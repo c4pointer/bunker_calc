@@ -50,7 +50,12 @@ class TankCard(MDCard):
     fill_ratio = NumericProperty(-1)
 
 
-class TotalRow(MDBoxLayout):
+class TotalRow(ButtonBehavior, MDBoxLayout):
+    """Amount of one fuel; a tap shows only the tanks with it."""
+
+    fuel_id = NumericProperty(0)
+    selected = BooleanProperty(False)
+    dimmed = BooleanProperty(False)
     fuel_code = StringProperty()
     fuel_color = ColorProperty("#F2A33A")
     mass_text = StringProperty()

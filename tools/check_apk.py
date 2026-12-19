@@ -1,4 +1,7 @@
-"""Fail when an APK contains native libraries that Android cannot load.
+"""Fail when an APK contains something that must not be shipped.
+
+That is the launcher entry of python-for-android (see p4a_hook.py) and native
+libraries that Android cannot load.
 
 python-for-android installs Python packages with the pip of the build
 machine, which may pick a desktop Linux wheel. Such an APK builds and starts
@@ -39,6 +42,9 @@ def libraries(apk: zipfile.ZipFile):
 def main() -> int:
     count, bad = 0, []
     with zipfile.ZipFile(sys.argv[1]) as apk:
+        for name in apk.namelist():
+            if name.endswith(".dex") and b"org.kivy.LAUNCH" in apk.read(name):
+                bad.append(f"{name}: other apps could start their own code in this app")
         for abi, name, data in libraries(apk):
             count += 1
             if data[:4] != b"\x7fELF":
@@ -49,7 +55,7 @@ def main() -> int:
                 bad.append(f"{name}: a desktop Linux library")
     for problem in bad:
         print(f"::error::{problem}")
-    print(f"{count} native libraries checked, {len(bad)} unusable on Android")
+    print(f"{count} native libraries checked, {len(bad)} problem(s)")
     return 1 if bad or not count else 0
 
 

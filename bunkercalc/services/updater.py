@@ -17,6 +17,8 @@ REPOSITORY = "c4pointer/bunker_calc"
 API_URL = "https://api.github.com/repos/{repo}/releases?per_page=20"
 USER_AGENT = "BunkerCalc-updater"
 TIMEOUT = 20
+MAX_ANSWER = 5_000_000  # bytes
+MAX_PACKAGE = 200_000_000
 UPDATE_FILE = "update.apk"  # the downloaded package in the cache folder
 FINAL = 99  # pre-release slot used for final releases, see version_code()
 
@@ -74,12 +76,24 @@ def _context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise UpdateError("The server redirected to an insecure address")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _open(url: str):
+    if not url.lower().startswith("https://"):
+        raise UpdateError("Only secure addresses are used")
     request = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"},
     )
-    return urllib.request.urlopen(request, timeout=TIMEOUT, context=_context())
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_context()), _HttpsOnly()
+    )
+    return opener.open(request, timeout=TIMEOUT)
 
 
 def pick_release(
@@ -132,7 +146,7 @@ def check(
     """Return a newer release or ``None`` when the app is up to date."""
     try:
         with _open(API_URL.format(repo=repository)) as response:
-            releases = json.loads(response.read().decode("utf-8"))
+            releases = json.loads(response.read(MAX_ANSWER).decode("utf-8"))
     except Exception as exc:
         raise UpdateError(f"Cannot reach GitHub: {exc}") from exc
     if not isinstance(releases, list):
@@ -156,8 +170,10 @@ def download(
                 chunk = response.read(256 * 1024)
                 if not chunk:
                     break
-                out.write(chunk)
                 done += len(chunk)
+                if done > MAX_PACKAGE:
+                    raise UpdateError("The package is larger than expected")
+                out.write(chunk)
                 if progress:
                     progress(done, total)
     except Exception as exc:

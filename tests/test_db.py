@@ -203,3 +203,21 @@ def test_update_tank(db, vessel):
     assert db.tank_capacity(tank) == 60
     with pytest.raises(StorageError):
         db.update_tank(tank_id, "Service", hfo(db), MODE_TABLE, 5.0)
+
+
+def test_lube_oil_is_kept_with_its_kind(db, vessel):
+    from bunkercalc.core.report_table import make_report
+    from bunkercalc.data import vessel_io
+
+    oil = db.save_fuel("LO", "Lubricating oil", 0.9, "#BA68C8", product="lube")
+    db.add_tank(vessel, "LO storage", oil)
+    assert db.fuel(oil).product == "lube" and db.fuel_by_code("HFO").product == "fuel"
+    with pytest.raises(StorageError):
+        db.save_fuel("X", "X", 0.9, "#BA68C8", product="water")
+    with pytest.raises(StorageError):
+        db.add_tank(vessel, "T", oil, density=0.7)  # possible for a fuel only
+    assert "54D" in make_report("V", db.overview(vessel)).method
+    other = Database()
+    vessel_io.import_vessel(other, vessel_io.export_vessel(db, vessel))
+    assert other.fuel_by_code("LO").product == "lube"
+    other.close()

@@ -8,7 +8,7 @@ from typing import Optional
 
 from .models import MODE_DIRECT
 from .tables import SoundingTable, TableError
-from .vcf import CalculationError, MassResult, calculate_mass
+from .vcf import PRODUCT_FUEL, CalculationError, MassResult, calculate_mass
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,7 @@ def measure(
     density: float,
     trim: float = 0.0,
     capacity: Optional[float] = None,
+    product: str = PRODUCT_FUEL,
 ) -> Measurement:
     """Calculate a tank.
 
@@ -67,7 +68,7 @@ def measure(
             raise CalculationError("Volume must not be negative")
         if capacity and value > capacity:
             raise CalculationError(f"Volume exceeds tank capacity {capacity:g} m3")
-        return Measurement(None, 0.0, False, calculate_mass(value, density, temperature))
+        return Measurement(None, 0.0, False, calculate_mass(value, density, temperature, product))
 
     if table is None:
         raise CalculationError("Tank has no sounding table yet")
@@ -79,5 +80,5 @@ def measure(
         value,
         found.trim_used,
         found.trim_clamped,
-        calculate_mass(found.volume, density, temperature),
+        calculate_mass(found.volume, density, temperature, product),
     )

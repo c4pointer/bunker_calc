@@ -9,11 +9,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: "3.12"
 
-    - uses: actions/setup-java@v4
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
       with:
         distribution: temurin
         java-version: "17"
@@ -28,12 +28,12 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -qq --yes autoconf automake build-essential ccache cmake \
           gettext git libffi-dev libltdl-dev libssl-dev libtool patch pkg-config unzip zip zlib1g-dev
-        python -m pip install --quiet "buildozer==1.6.0" "Cython<3.0" wheel
+        python -m pip install --quiet "buildozer==1.6.0" "Cython==0.29.37" "wheel==0.45.1"
         python tools/patch_buildozer.py
 
     - name: Cache the Android SDK, NDK and build tree
       if: inputs.use-cache == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           ~/.buildozer

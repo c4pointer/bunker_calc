@@ -18,7 +18,7 @@ version.filename = %(source.dir)s/bunkercalc/__init__.py
 # android only has a version with known vulnerabilities.
 # kivymd pulls materialshapes/pycairo only for MDLoadingIndicator, which the
 # app does not use, so they are left out on purpose.
-requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,sqlite3,openssl,certifi,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl,et_xmlfile,fpdf2==2.9.0,fonttools==4.69.1
+requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,sqlite3,openssl,certifi==2026.11.20,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl==3.1.5,et_xmlfile==2.0.0,fpdf2==2.9.0,fonttools==4.69.1
 
 icon.filename = %(source.dir)s/bunkercalc/assets/icon.png
 presplash.filename = %(source.dir)s/bunkercalc/assets/presplash.png
@@ -45,11 +45,13 @@ android.accept_sdk_license = True
 # phone made since about 2017.
 android.archs = arm64-v8a
 android.enable_androidx = True
-android.allow_backup = True
+# Readings are not copied to the user's Google account. The unpacked program
+# is above the size limit of these backups anyway.
+android.allow_backup = False
 android.release_artifact = apk
 android.debug_artifact = apk
 # MAJOR*1000000 + MINOR*10000 + PATCH*100 + pre-release number (99 = final).
-android.numeric_version = 2000007
+android.numeric_version = 2000008
 # The in-app updater receives PackageInstaller callbacks through onNewIntent.
 android.manifest.launch_mode = singleTop
 android.logcat_filters = *:S python:D

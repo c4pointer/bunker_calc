@@ -17,6 +17,8 @@ from kivy.utils import platform
 
 IS_ANDROID = platform == "android"
 
+MAX_PICKED = 25_000_000  # bytes; far above any table or vessel file
+
 # References kept so that Android callbacks are not garbage collected.
 _keep_alive: list = []
 
@@ -31,22 +33,42 @@ def pick_file(
         _pick_desktop(on_picked, on_error)
 
 
+def _read_uri(uri) -> tuple[bytes, str]:
+    """Content and display name of a picked file.
+
+    The name is chosen by whatever app provides the file, so it is used as a
+    label only and never as a path. Nothing is copied to the disk.
+    """
+    from android import mActivity
+
+    resolver = mActivity.getContentResolver()
+    name = "file"
+    try:
+        cursor = resolver.query(uri, ["_display_name"], None, None, None)
+        if cursor is not None:
+            if cursor.moveToFirst():
+                name = cursor.getString(0) or name
+            cursor.close()
+    except Exception:  # the name is not worth failing for
+        Logger.warning("files: the picked file has no readable name")
+    descriptor = resolver.openFileDescriptor(uri, "r")
+    if descriptor is None:
+        raise OSError("the file could not be opened")
+    with os.fdopen(descriptor.detachFd(), "rb") as source:
+        data = source.read(MAX_PICKED + 1)
+    if len(data) > MAX_PICKED:
+        raise OSError(f"the file is larger than {MAX_PICKED // 1_000_000} MB")
+    return data, name.replace("\\", "/").rsplit("/", 1)[-1][:120]
+
+
 def _pick_android(on_picked, on_error) -> None:
-    from androidstorage4kivy import Chooser, SharedStorage
+    from androidstorage4kivy import Chooser
 
     def chosen(uris) -> None:
         try:
             if not uris:
                 return
-            path = SharedStorage().copy_from_shared(uris[0])
-            if not path:
-                raise OSError("file could not be read")
-            data = Path(path).read_bytes()
-            name = os.path.basename(path)
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+            data, name = _read_uri(uris[0])
         except Exception as exc:  # the picker may hand out anything
             Logger.exception("files: reading the picked file failed")
             message = f"Cannot read the file: {exc}"
@@ -70,7 +92,8 @@ def _pick_desktop(on_picked, on_error) -> None:
         if os.path.isdir(path):
             return
         try:
-            data = Path(path).read_bytes()
+            with open(path, "rb") as source:
+                data = source.read(MAX_PICKED)
         except OSError as exc:
             on_error(f"Cannot read the file: {exc}")
             return

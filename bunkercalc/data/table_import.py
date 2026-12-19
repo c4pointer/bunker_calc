@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Sequence, Union
@@ -43,7 +44,23 @@ _LITRE_WORDS = re.compile(r"\bl\b|\(l\)|lit(er|re)s?|\bltr\b|dm3|dm³|\bл\b|л�
 _NUMBER = re.compile(r"[-+−]?\d+(?:[.,]\d+)?")
 _GROUPED = re.compile(r"[-+]?\d{1,3}(?: \d{3})+(?:[.,]\d+)?$")
 _DELIMITERS = ("\t", ";", "|", ",")
-MAX_ROWS = 200_000
+# Characters of a cell that holds a number, and numbers whose separator may
+# stand for thousands: "1,234" or "12.345.678", but not "0,529".
+_NUMERIC_CELL = re.compile(r"[-+−]?[\d.,]+$")
+_GROUPS = {mark: re.compile(rf"[-+−]?[1-9]\d{{0,2}}(?:{re.escape(mark)}\d{{3}})+$") for mark in ",."}
+_FOREIGN_VOLUME = re.compile(r"\bft3\b|ft³|\bcu\.? ?ft\b|cubic f|\bbbls?\b|barrel|\bgal")
+
+DECIMAL, THOUSANDS = "decimal", "thousands"
+
+# Far above any real calibration table; they stop files made to exhaust the
+# memory of the phone.
+MAX_BYTES = 8_000_000
+MAX_UNZIPPED = 60_000_000
+MAX_ROWS = 20_000
+MAX_COLUMNS = 64
+MAX_SHEETS = 60
+MAX_HEADER_ROWS = 15
+MAX_HEADER_CELL = 200
 
 
 class TableImportError(ValueError):
@@ -56,6 +73,12 @@ class ParsedTable:
     level_unit: str
     level_kind: str
     warnings: list[str] = field(default_factory=list)
+    direction_changes: int = 0
+    # A comma or a dot that may mean either thing, what it was taken for, and
+    # whether the file gives no hint, so that the user has to decide.
+    separator: str = ""
+    separator_is: str = DECIMAL
+    ambiguous: bool = False
 
     @property
     def table(self) -> SoundingTable:
@@ -80,8 +103,13 @@ def _decode(data: bytes) -> str:
     return data.decode("latin-1")
 
 
-def _number(cell: Cell, decimal_comma: bool = True) -> Optional[float]:
-    """Parse a cell that holds nothing but a number, else return None."""
+def _number(
+    cell: Cell, decimal_comma: bool = True, thousands: str = ""
+) -> Optional[float]:
+    """Parse a cell that holds nothing but a number, else return None.
+
+    ``thousands`` names separators, "," or ".", that only group digits.
+    """
     if cell is None or isinstance(cell, bool):
         return None
     if isinstance(cell, (int, float)):
@@ -94,6 +122,11 @@ def _number(cell: Cell, decimal_comma: bool = True) -> Optional[float]:
         if not _GROUPED.match(text):
             return None
         text = text.replace(" ", "")
+    if len(text) > 40:
+        return None
+    for mark in thousands:
+        if _GROUPS[mark].match(text):
+            text = text.replace(mark, "")
     if "," in text and "." in text:
         # "1,234.56" or "1.234,56": the last separator is the decimal one.
         if text.rfind(",") > text.rfind("."):
@@ -113,7 +146,9 @@ def _number(cell: Cell, decimal_comma: bool = True) -> Optional[float]:
 
 def _numeric_rows(grid: Sequence[Sequence[Cell]]) -> int:
     return sum(
-        1 for row in grid if sum(_number(cell) is not None for cell in row) >= 2
+        1
+        for row in grid
+        if sum(_number(cell, thousands=",.") is not None for cell in row) >= 2
     )
 
 
@@ -121,11 +156,13 @@ def _split_text(text: str) -> list[list[Cell]]:
     lines = [line for line in text.splitlines() if line.strip()]
     if not lines:
         raise TableImportError("File is empty")
+    if len(lines) > MAX_ROWS:
+        raise TableImportError(f"File has more than {MAX_ROWS} rows")
     best: list[list[Cell]] = []
     best_score = 0
     for delimiter in _DELIMITERS:
         grid: list[list[Cell]] = [
-            [cell.strip() for cell in row]
+            [cell.strip() for cell in row[:MAX_COLUMNS]]
             for row in csv.reader(lines, delimiter=delimiter)
         ]
         if delimiter == ",":
@@ -133,14 +170,13 @@ def _split_text(text: str) -> list[list[Cell]]:
             score = sum(
                 1
                 for row in grid
-                if sum(_number(cell, decimal_comma=False) is not None for cell in row)
-                >= 2
+                if sum(_number(cell, False, ",") is not None for cell in row) >= 2
             )
         else:
             score = _numeric_rows(grid)
         if score > best_score:
             best, best_score = grid, score
-    whitespace: list[list[Cell]] = [line.split() for line in lines]
+    whitespace: list[list[Cell]] = [line.split()[:MAX_COLUMNS] for line in lines]
     if _numeric_rows(whitespace) > best_score:
         best = whitespace
     if not best:
@@ -154,20 +190,26 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
     except ImportError as exc:  # pragma: no cover - depends on the build
         raise TableImportError("XLSX files are not supported in this build") from exc
     try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if sum(item.file_size for item in archive.infolist()) > MAX_UNZIPPED:
+                raise TableImportError("The workbook is too large")
+    except zipfile.BadZipFile as exc:
+        raise TableImportError("The workbook is damaged") from exc
+    try:
         book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except Exception as exc:
         raise TableImportError(f"Cannot open the workbook: {exc}") from exc
     best: list[list[Cell]] = []
     best_score = 0
     try:
-        for sheet in book.worksheets:
+        for sheet in book.worksheets[:MAX_SHEETS]:
             grid: list[list[Cell]] = []
-            for row in sheet.iter_rows(values_only=True):
+            for row in sheet.iter_rows(
+                values_only=True, max_col=MAX_COLUMNS, max_row=MAX_ROWS
+            ):
                 grid.append(
                     [cell if isinstance(cell, (int, float, str)) else None for cell in row]
                 )
-                if len(grid) > MAX_ROWS:
-                    break
             score = _numeric_rows(grid)
             if score > best_score:
                 best, best_score = grid, score
@@ -180,6 +222,8 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
 
 def read_cells(data: bytes, filename: str = "") -> list[list[Cell]]:
     """Read a file into a grid of cells (strings or numbers)."""
+    if len(data) > MAX_BYTES:
+        raise TableImportError(f"File is larger than {MAX_BYTES // 1_000_000} MB")
     suffix = Path(filename).suffix.lower()
     if suffix in (".xlsx", ".xlsm") or data.startswith(b"PK\x03\x04"):
         return _read_xlsx(data)
@@ -193,9 +237,9 @@ def read_cells(data: bytes, filename: str = "") -> list[list[Cell]]:
 
 def _header_text(header_rows: Sequence[Sequence[Cell]], column: int) -> str:
     parts = []
-    for row in header_rows:
+    for row in header_rows[-MAX_HEADER_ROWS:]:
         if column < len(row) and row[column] is not None:
-            parts.append(str(row[column]))
+            parts.append(str(row[column])[:MAX_HEADER_CELL])
     return " ".join(parts).lower()
 
 
@@ -215,20 +259,84 @@ def _trim_value(header_rows: Sequence[Sequence[Cell]], column: int) -> Optional[
 
 
 def _detect_unit(header: str) -> str:
+    """Unit of the levels, or an empty string when the header names none."""
     if re.search(r"\bmm\b|\(mm\)|мм", header):
         return "mm"
-    if re.search(r"\bcm\b|\(cm\)|см", header):
+    if re.search(r"(\b|_)cm\b|\(cm\)|см|\bsound_id\b", header):
         return "cm"
     if re.search(r"\(m\)|\bm\b|\bmet(er|re)s?\b|\(м\)", header):
         return "m"
-    return "cm"
+    return ""
+
+
+def _separators(grid: Sequence[Sequence[Cell]]) -> tuple[str, str]:
+    """Find out which separators group thousands.
+
+    Returns ``(certain, doubtful)``: separators that surely only group digits,
+    and one that may be a decimal mark or not.
+    """
+    cells = {
+        cell.strip() for row in grid for cell in row if isinstance(cell, str)
+    }
+    cells = {cell for cell in cells if len(cell) <= 40 and _NUMERIC_CELL.match(cell)}
+    both = [cell for cell in cells if "," in cell and "." in cell]
+    if any(cell.rfind(",") > cell.rfind(".") for cell in both):
+        return ".", ""  # "1.234,5"
+    if both:
+        return ",", ""  # "1,234.5"
+    certain = ""
+    for mark, other in ((",", "."), (".", ",")):
+        marked = [cell for cell in cells if mark in cell]
+        if not marked or not all(_GROUPS[mark].match(cell) for cell in marked):
+            continue  # unused, or some "0,77" shows that it is a decimal mark
+        if any(cell.count(mark) > 1 for cell in marked):
+            certain += mark
+        elif any(other in cell for cell in cells):
+            certain += mark if mark == "," else ""  # "1,234" next to "900.5"
+        else:
+            return certain, mark
+    return certain, ""
 
 
 def parse_cells(
-    grid: Sequence[Sequence[Cell]], level_unit: Optional[str] = None
+    grid: Sequence[Sequence[Cell]],
+    level_unit: Optional[str] = None,
+    separator_is: Optional[str] = None,
 ) -> ParsedTable:
-    """Find the sounding table in a grid of cells."""
-    numbers = [[_number(cell) for cell in row] for row in grid]
+    """Find the sounding table in a grid of cells.
+
+    ``separator_is`` settles the meaning of a doubtful separator: "decimal" or
+    "thousands". Without it the reading with the steadier volumes is taken,
+    and the result is marked as ambiguous when both look alike.
+    """
+    certain, doubtful = _separators(grid)
+    if not doubtful:
+        return _parse(grid, level_unit, certain)
+    if separator_is:
+        grouping = certain + (doubtful if separator_is == THOUSANDS else "")
+        parsed = _parse(grid, level_unit, grouping)
+        parsed.separator, parsed.separator_is = doubtful, separator_is
+        return parsed
+    found = {}
+    for meaning, grouping in ((DECIMAL, certain), (THOUSANDS, certain + doubtful)):
+        try:
+            found[meaning] = _parse(grid, level_unit, grouping)
+        except TableImportError:
+            if meaning == THOUSANDS and not found:
+                raise
+    meaning = min(found, key=lambda name: found[name].direction_changes)
+    parsed = found[meaning]
+    parsed.separator, parsed.separator_is = doubtful, meaning
+    changes = {item.direction_changes for item in found.values()}
+    # A dot with three digits after it is usual for volumes: "1.062".
+    parsed.ambiguous = len(found) == 2 and len(changes) == 1 and doubtful == ","
+    return parsed
+
+
+def _parse(
+    grid: Sequence[Sequence[Cell]], level_unit: Optional[str], grouping: str
+) -> ParsedTable:
+    numbers = [[_number(cell, thousands=grouping) for cell in row] for row in grid]
     candidates = [
         index
         for index, row in enumerate(numbers)
@@ -296,6 +404,10 @@ def parse_cells(
         )
         warnings.append(f"Ignored columns: {labels}")
 
+    if any(_FOREIGN_VOLUME.search(_header_text(header_rows, column)) for column in columns):
+        raise TableImportError(
+            "Volumes are in cubic feet, barrels or gallons: convert them to m³ first"
+        )
     # Volumes given in litres are converted to cubic metres.
     volume_factor = 1.0
     if any(_LITRE_WORDS.search(_header_text(header_rows, column)) for column in columns):
@@ -303,6 +415,9 @@ def parse_cells(
         warnings.append("Volumes are in litres: converted to m3")
 
     unit = level_unit or _detect_unit(level_header)
+    if not unit:
+        unit = "cm"
+        warnings.append("The file names no unit for the levels: cm assumed, please check")
     if unit not in UNIT_FACTORS:
         raise TableImportError(f"Unknown level unit {unit}")
     factor = UNIT_FACTORS[unit]
@@ -329,6 +444,7 @@ def parse_cells(
     if duplicates:
         warnings.append(f"{duplicates} duplicated level(s): the last value was kept")
 
+    changes = 0
     rows = sorted((trim, level, volume) for (trim, level), volume in points.items())
     for trim in sorted({row[0] for row in rows}):
         volumes = [volume for row_trim, _, volume in rows if row_trim == trim]
@@ -338,6 +454,7 @@ def parse_cells(
         steps = len(volumes) - 1
         if 0 < rising < steps and min(rising, steps - rising) > 0:
             odd = min(rising, steps - rising)
+            changes += odd
             suffix = f" at trim {trim:g}" if len(columns) > 1 else ""
             warnings.append(f"Volume changes direction {odd} time(s){suffix}")
     if not rows:
@@ -346,13 +463,21 @@ def parse_cells(
     level_kind = (
         LEVEL_ULLAGE if _ULLAGE_WORDS.search(level_header) else LEVEL_SOUNDING
     )
-    return ParsedTable(rows, unit, level_kind, warnings)
+    return ParsedTable(rows, unit, level_kind, warnings, changes)
 
 
 def parse_bytes(
-    data: bytes, filename: str = "", level_unit: Optional[str] = None
+    data: bytes,
+    filename: str = "",
+    level_unit: Optional[str] = None,
+    separator_is: Optional[str] = None,
 ) -> ParsedTable:
-    return parse_cells(read_cells(data, filename), level_unit)
+    try:
+        return parse_cells(read_cells(data, filename), level_unit, separator_is)
+    except TableImportError:
+        raise
+    except Exception as exc:  # a file may be broken in any imaginable way
+        raise TableImportError(f"The file cannot be read: {exc}") from exc
 
 
 def parse_file(path: str, level_unit: Optional[str] = None) -> ParsedTable:
@@ -374,15 +499,19 @@ def table_to_csv(table: SoundingTable) -> str:
     }
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
+
+    def exact(value: float) -> str:
+        return f"{value:.12g}"
+
     if len(trims) == 1:
         writer.writerow(["sounding_cm", "volume_m3"])
     else:
-        writer.writerow(["sounding_cm"] + [f"trim {trim:g}" for trim in trims])
+        writer.writerow(["sounding_cm"] + [f"trim {exact(trim)}" for trim in trims])
     for level in levels:
         writer.writerow(
-            [f"{level:g}"]
+            [exact(level)]
             + [
-                f"{lookup[trim][level]:g}" if level in lookup[trim] else ""
+                exact(lookup[trim][level]) if level in lookup[trim] else ""
                 for trim in trims
             ]
         )
