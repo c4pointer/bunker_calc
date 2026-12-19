@@ -115,6 +115,8 @@ def _number(
         return None
     if isinstance(cell, (int, float)):
         return float(cell)
+    if len(cell) > MAX_HEADER_CELL:
+        return None  # checked before any work on the text
     text = cell.strip().replace("\u00a0", " ").replace("−", "-")
     if not text:
         return None
@@ -185,6 +187,26 @@ def _split_text(text: str) -> list[list[Cell]]:
     return best
 
 
+def _check_sheets(archive: zipfile.ZipFile) -> None:
+    """Refuse a workbook that lists too many sheets or one sheet repeatedly.
+
+    Opening a workbook already reads a part of every listed sheet, so this is
+    looked up in the archive beforehand.
+    """
+    try:
+        listed = archive.read("xl/workbook.xml")
+        links = archive.read("xl/_rels/workbook.xml.rels")
+    except KeyError as exc:
+        raise TableImportError("The file is not a usual Excel workbook") from exc
+    sheets = re.findall(rb"<(?:\w+:)?sheet\s[^>]*>", listed)
+    if len(sheets) > MAX_SHEETS:
+        raise TableImportError(f"The workbook has more than {MAX_SHEETS} sheets")
+    targets = re.findall(rb"""\bTarget\s*=\s*["']([^"']*)["']""", links)
+    names = re.findall(rb"""\b\w+:id\s*=\s*["']([^"']*)["']""", b" ".join(sheets))
+    if len(set(targets)) != len(targets) or len(set(names)) != len(names):
+        raise TableImportError("The workbook lists the same sheet several times")
+
+
 def _read_xlsx(data: bytes) -> list[list[Cell]]:
     try:
         from openpyxl import load_workbook
@@ -194,6 +216,7 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             if sum(item.file_size for item in archive.infolist()) > MAX_UNZIPPED:
                 raise TableImportError("The workbook is too large")
+            _check_sheets(archive)
     except zipfile.BadZipFile as exc:
         raise TableImportError("The workbook is damaged") from exc
     try:
@@ -220,7 +243,11 @@ def _read_xlsx(data: bytes) -> list[list[Cell]]:
                 if cells > MAX_CELLS:
                     raise TableImportError("The workbook is too large")
                 grid.append(
-                    [cell if isinstance(cell, (int, float, str)) else None for cell in row]
+                    [
+                        cell[:MAX_HEADER_CELL] if isinstance(cell, str)
+                        else cell if isinstance(cell, (int, float)) else None
+                        for cell in row
+                    ]
                 )
             score = _numeric_rows(grid)
             if score > best_score:

@@ -320,15 +320,16 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
             if len(tanks) >= MAX_TANKS:
                 raise VesselFileError(f"The database has more than {MAX_TANKS} tanks")
             wanted = [c for c in LEGACY_COLUMNS if c in columns]
-            rows = conn.execute(
-                f"SELECT {', '.join(wanted)} FROM {quoted} "
-                f"ORDER BY sound_id LIMIT {MAX_TABLE_ROWS + 1}"
-            ).fetchall()
-            if len(rows) > MAX_TABLE_ROWS:
-                raise VesselFileError(f"{tank_name}: the table is too long")
-            for value in (value for row in rows for value in row):
-                if value is not None and not isinstance(value, (int, float)):
+            rows = []
+            # Row by row, so that nothing but numbers is ever collected.
+            for row in conn.execute(
+                f"SELECT {', '.join(wanted)} FROM {quoted} ORDER BY sound_id"
+            ):
+                if not all(v is None or isinstance(v, (int, float)) for v in row):
                     raise VesselFileError(f"{tank_name}: the table holds no numbers")
+                if len(rows) >= MAX_TABLE_ROWS:
+                    raise VesselFileError(f"{tank_name}: the table is too long")
+                rows.append(row)
             if not rows:
                 continue
             first = rows[0]

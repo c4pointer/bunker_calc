@@ -259,7 +259,8 @@ def test_many_trims_take_no_time():
     assert time.monotonic() - start < 5
 
 
-def test_sheets_sharing_one_part_are_read_once():
+@pytest.mark.parametrize("copies, reason", [(50, "several times"), (500, "more than")])
+def test_sheets_sharing_one_part_are_refused(copies, reason):
     """A small file can list the same big sheet again and again."""
     openpyxl = pytest.importorskip("openpyxl")
     import re
@@ -279,13 +280,38 @@ def test_sheets_sharing_one_part_are_read_once():
                     sheet.replace(b'name="Sheet"', b'name="S%d"' % i).replace(
                         b'sheetId="1"', b'sheetId="%d"' % (i + 2)
                     )
-                    for i in range(50)
+                    for i in range(copies)
                 )
                 data = data.replace(sheet, sheet + more)
             new.writestr(name, data)
     start = time.monotonic()
-    assert len(parse_bytes(bomb.getvalue(), "b.xlsx").rows) == 5000
-    assert time.monotonic() - start < 3
+    with pytest.raises(TableImportError, match=reason):
+        parse_bytes(bomb.getvalue(), "b.xlsx")
+    assert time.monotonic() - start < 1  # before anything is read
+    assert len(parse_bytes(plain.getvalue(), "a.xlsx").rows) == 5000
+
+
+def test_several_ordinary_sheets_are_fine():
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    book.active.append(["Cover"])
+    for number in range(20):
+        sheet = book.create_sheet(f"Tank {number}")
+        for row in ((0, 1), (10, 5 + number), (20, 30 + number)):
+            sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    assert len(parse_bytes(out.getvalue(), "book.xlsx").rows) == 3
+
+
+def test_long_cells_cost_nothing():
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    for row in range(2000):
+        book.active.append([row, row * 2, " 1" * 16_000])
+    out = io.BytesIO()
+    book.save(out)
+    quick(lambda: parse_bytes(out.getvalue(), "long.xlsx"))
 
 
 def test_old_database_is_not_read_beyond_its_figures(tmp_path):
