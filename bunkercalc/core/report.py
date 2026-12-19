@@ -18,7 +18,9 @@ def number(value: Optional[float], decimals: int = 2) -> str:
 
 def trimmed(value: float, decimals: int = 4) -> str:
     """Format without trailing zeros: 45.0 -> "45", 0.9500 -> "0.95"."""
-    text = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
+    text = f"{value:.{decimals}f}"
+    if "." in text:  # the zero of 240 is not a decimal
+        text = text.rstrip("0").rstrip(".")
     return "0" if text in ("", "-0") else text
 
 

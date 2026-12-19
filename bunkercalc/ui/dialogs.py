@@ -16,7 +16,6 @@ from kivymd.uix.dialog import (
     MDDialogHeadlineText,
     MDDialogSupportingText,
 )
-from kivymd.uix.label import MDLabel
 from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
 from kivymd.uix.textfield import MDTextField, MDTextFieldHintText
 
@@ -131,9 +130,10 @@ def form(
             field.input_filter = numeric_filter
         inputs[spec["key"]] = field
         widgets.append(field)
-    error = MDLabel(
+    from .widgets import OptionalLabel
+
+    error = OptionalLabel(
         text="",
-        adaptive_height=True,
         theme_text_color="Custom",
         text_color=MDApp.get_running_app().theme_cls.errorColor,
         font_style="Body",

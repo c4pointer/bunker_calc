@@ -13,6 +13,11 @@ def test_number_formatting():
     assert trimmed(0.9500) == "0.95"
     assert trimmed(12.50, 2) == "12.5"
     assert trimmed(0.0) == "0"
+    assert trimmed(240.17, 0) == "240"
+    assert trimmed(1000, 0) == "1000"
+    assert trimmed(99.6, 0) == "100"
+    assert trimmed(-20.0, 1) == "-20"
+    assert trimmed(0.4, 0) == "0"
     assert short_time("2026-12-19T14:05:00") == "19 Dec 14:05"
     assert short_time("garbage") == ""
 
