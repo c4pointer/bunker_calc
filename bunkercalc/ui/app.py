@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 from kivy.animation import Animation
+from kivy.base import EventLoop
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.graphics import Color, Rectangle
@@ -22,7 +23,7 @@ from kivymd.uix.screenmanager import MDScreenManager
 from .. import __version__
 from ..data import vessel_io
 from ..data.db import Database
-from ..services import crashlog
+from ..services import crashlog, splash
 from .compat import patch_kivymd_ripple
 
 patch_kivymd_ripple()  # must run before any KivyMD card is created
@@ -49,6 +50,7 @@ SCREENS = (
     HistoryScreen, VesselsScreen, SettingsScreen, ReportScreen,
 )
 SPLASH_COLOR = "#0E1B2A"  # android.presplash_color in buildozer.spec
+FRAMES_UNDER_SPLASH = 2
 BACK_KEYS = (27, 1001)  # Escape on desktop, Back on Android
 
 
@@ -86,6 +88,8 @@ class BunkerCalcApp(MDApp):
     # -- start-up ----------------------------------------------------------
 
     def build(self):
+        # See _open_curtain(): the app removes the loading screen itself.
+        EventLoop.remove_android_splash = lambda *_args: None
         self.icon = str(ASSETS_DIR / "icon.png")
         path = self._db_path or os.path.join(self.user_data_dir, "bunkercalc.db")
         self.db = Database(path)
@@ -117,19 +121,33 @@ class BunkerCalcApp(MDApp):
             # Shown without any tap: taps may be what crashes the app.
             self.go("report", crash=report)
         self.manager.get_screen("settings").check_updates_on_start()
-        # Building the keypad takes a noticeable time on a phone; do it right
-        # after the first frame instead of when the first tank is opened.
+        # Takes a noticeable time on a phone, so it is done while the loading
+        # screen is still playing.
+        self.manager.get_screen("tank").build_keypad()
+        self._open_curtain()
+
+    def _open_curtain(self) -> None:
+        """Melt the loading screen into the app once the app is really drawn.
+
+        Kivy removes the loading screen before its first frame is on the
+        display, and that frame is slow: a black screen would flash by.
+        """
         curtain = Curtain()
         Window.add_widget(curtain)
-        Clock.schedule_once(lambda _dt: self._finish_start(curtain), 0)
-
-    def _finish_start(self, curtain) -> None:
-        self.manager.get_screen("tank").build_keypad()
         fade = Animation(opacity=0, duration=0.35, t="out_quad")
         fade.bind(on_complete=lambda *_args: Window.remove_widget(curtain))
-        # Started on the next frame: the time spent on the keypad would
-        # otherwise be counted as a part of the fade.
-        Clock.schedule_once(lambda _dt: fade.start(curtain), 0)
+        flips = []
+
+        def count(*_args) -> None:
+            flips.append(1)  # called just before a frame goes to the display
+            if len(flips) <= FRAMES_UNDER_SPLASH:
+                return
+            Window.unbind(on_flip=count)
+            if platform == "android":
+                splash.release()
+            Clock.schedule_once(lambda _dt: fade.start(curtain), 0)
+
+        Window.bind(on_flip=count)
 
     def _note_device(self) -> None:
         crashlog.note(f"BunkerCalc {self.version}")
