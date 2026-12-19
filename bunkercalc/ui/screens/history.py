@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from kivy.properties import BooleanProperty, StringProperty
 
-from ...core.report import number, short_time, trimmed
+from ...core.report import measured_note, number, short_time, trimmed
 from ..dialogs import confirm
 from ..widgets import InfoRow
 from .base import BaseScreen
@@ -37,6 +37,8 @@ class HistoryScreen(BaseScreen):
             details = [short_time(reading.taken_at)]
             if reading.level is not None:
                 details.append(f"{trimmed(reading.level, 2)} cm")
+            if measured_note(reading):
+                details.append(measured_note(reading))
             details += [
                 f"{trimmed(reading.temperature, 1)} °C",
                 f"{reading.density:.4f}",

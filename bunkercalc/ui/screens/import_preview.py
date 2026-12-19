@@ -112,7 +112,7 @@ class ImportScreen(BaseScreen):
         if kind != tank.level_kind:
             self.db.update_tank(
                 tank.id, tank.name, tank.fuel_id, tank.mode, tank.density, kind,
-                tank.capacity,
+                tank.capacity, tank.height,
             )
         snack(f"Table saved: {count} rows")
         self.app.back()

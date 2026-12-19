@@ -30,6 +30,13 @@ def short_time(iso: str) -> str:
         return ""
 
 
+def measured_note(reading) -> str:
+    """ "ullage 40 cm" when the tape reading was converted, else ""."""
+    if reading.measured is None or not reading.measured_kind:
+        return ""
+    return f"{reading.measured_kind} {trimmed(reading.measured, 2)} cm"
+
+
 def build_report(
     vessel_name: str,
     statuses: Sequence[TankStatus],
@@ -54,6 +61,9 @@ def build_report(
             level = (
                 f"{trimmed(reading.level, 2)} cm, " if reading.level is not None else ""
             )
+            note = measured_note(reading)
+            if note:
+                level += f"{note}, "
             lines.append(
                 f"  {status.tank.name}: {level}{trimmed(reading.temperature, 1)} C, "
                 f"{reading.density:.4f}, {number(reading.volume, 3)} m3, "

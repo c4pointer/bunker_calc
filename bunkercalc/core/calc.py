@@ -27,6 +27,19 @@ class Measurement:
         return self.result.mass_mt
 
 
+def opposite_level(value: float, height: float) -> float:
+    """Convert ullage into sounding or back for a reference height, all in cm.
+
+    The tape goes down from the reference point until it touches the fuel, so
+    ``sounding = height - ullage``, for example 150 - 40 = 110.
+    """
+    if not math.isfinite(value) or value < 0:
+        raise CalculationError("Level must not be negative")
+    if value > height:
+        raise CalculationError(f"Level {value:g} cm exceeds the height {height:g} cm")
+    return round(height - value, 6)
+
+
 def measure(
     mode: str,
     table: Optional[SoundingTable],

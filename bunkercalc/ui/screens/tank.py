@@ -6,8 +6,8 @@ from typing import Optional
 
 from kivy.properties import BooleanProperty, ColorProperty, StringProperty
 
-from ...core.calc import Measurement, measure
-from ...core.models import LEVEL_ULLAGE, MODE_DIRECT
+from ...core.calc import Measurement, measure, opposite_level
+from ...core.models import LEVEL_SOUNDING, LEVEL_ULLAGE, MODE_DIRECT
 from ...core.report import number, short_time, trimmed
 from ...core.vcf import (
     CalculationError,
@@ -25,6 +25,7 @@ KEYS = (
     ("sign", "±", ""), ("0", "0", ""), (".", ".", ""), ("save", "Save", ""),
 )
 MAX_LENGTH = 8
+KIND_LABELS = {LEVEL_SOUNDING: "Sounding", LEVEL_ULLAGE: "Ullage"}
 
 
 class TankScreen(BaseScreen):
@@ -44,6 +45,8 @@ class TankScreen(BaseScreen):
         self.tank = None
         self.table = None
         self.capacity: Optional[float] = None
+        self.height_cm: Optional[float] = None  # reference height of the tank
+        self.input_kind = LEVEL_SOUNDING  # what the level field holds now
         self.measurement: Optional[Measurement] = None
         self.fields: dict[str, ValueField] = {}
         self.order: list[str] = []
@@ -66,6 +69,11 @@ class TankScreen(BaseScreen):
         self.table = self.db.table(tank.id) if tank.mode != MODE_DIRECT else None
         self.capacity = self.db.tank_capacity(tank)
         last = self.db.last_reading(tank.id)
+        self.height_cm = None
+        self.input_kind = tank.level_kind
+        if self.table is not None:
+            self.height_cm = tank.height or self.table.max_level
+            self.input_kind = tank.input_kind or tank.level_kind
 
         self.title = tank.name
         self.fuel_code = fuel.code
@@ -82,6 +90,8 @@ class TankScreen(BaseScreen):
                 f"{trimmed(self.table.max_level, 2)} cm  ·  "
                 f"max {trimmed(self.table.capacity, 2)} m³"
             )
+            if tank.height:
+                self.subtitle += f"  ·  height {trimmed(tank.height, 2)} cm"
 
         if last is None:
             self.previous_text = "No previous reading"
@@ -98,9 +108,12 @@ class TankScreen(BaseScreen):
         if tank.mode == MODE_DIRECT:
             first = ("level", "Volume", "m³", "0")
         else:
-            label = "Ullage" if tank.level_kind == LEVEL_ULLAGE else "Sounding"
-            hint = trimmed(last.level, 2) if last and last.level is not None else "0"
-            first = ("level", label, "cm", hint)
+            hint = "0"
+            if last and last.level is not None:
+                hint = self._swapped_text(last.level) if self._is_converted() else (
+                    trimmed(last.level, 2)
+                )
+            first = ("level", KIND_LABELS[self.input_kind], "cm", hint or "0")
         specs = [first, ("temp", "Temp", "°C", "15")]
         specs.append(("density", "Density 15 °C", "", "0.9500"))
         if self.table is not None and self.table.has_trim:
@@ -121,7 +134,9 @@ class TankScreen(BaseScreen):
                 key=key, label=label, unit=unit, placeholder=placeholder,
                 text=values[key],
             )
-            field.bind(on_release=lambda widget: self.activate(widget.key))
+            if key == "level" and self.height_cm is not None:
+                field.icon = "swap-horizontal"
+            field.bind(on_release=lambda widget: self.field_tapped(widget.key))
             self.fields[key] = field
             self.order.append(key)
             box.add_widget(field)
@@ -148,6 +163,46 @@ class TankScreen(BaseScreen):
         self.active = key
         for name, field in self.fields.items():
             field.active = name == key
+
+    def field_tapped(self, key: str) -> None:
+        """Select a field; tapping the selected level field swaps its meaning."""
+        if key == "level" and self.active == "level" and self.height_cm is not None:
+            self.swap_level_kind()
+        else:
+            self.activate(key)
+
+    # -- sounding and ullage -----------------------------------------------
+
+    def _is_converted(self) -> bool:
+        """Whether the entered level is not the level used by the table."""
+        return self.height_cm is not None and self.input_kind != self.tank.level_kind
+
+    def _swapped_text(self, level: float) -> str:
+        try:
+            return trimmed(opposite_level(level, self.height_cm), 4)
+        except CalculationError:
+            return ""
+
+    def swap_level_kind(self) -> None:
+        """Switch between sounding and ullage.
+
+        The entered number is converted as well, so it still describes the
+        same fuel level and a tap by mistake cannot change the result.
+        """
+        field = self.fields["level"]
+        level = self._value("level")
+        hint = parse_float(field.placeholder)
+        self.input_kind = (
+            LEVEL_ULLAGE if self.input_kind == LEVEL_SOUNDING else LEVEL_SOUNDING
+        )
+        field.label = KIND_LABELS[self.input_kind]
+        field.text = self._swapped_text(level) if level is not None else ""
+        if self.db.last_reading(self.tank.id) is not None and hint is not None:
+            field.placeholder = self._swapped_text(hint) or "0"
+        if field.text:
+            self._fresh.add("level")
+        self.db.set_tank_input(self.tank.id, self.input_kind)
+        self.recalculate()
 
     def press(self, key: str) -> None:
         if key == "save":
@@ -198,8 +253,15 @@ class TankScreen(BaseScreen):
         if level is None:
             self.mass_text = "-"
             self.volume_text = ""
-            what = "volume" if tank.mode == MODE_DIRECT else "level"
-            self.note_text = f"Enter the {what}"
+            if tank.mode == MODE_DIRECT:
+                self.note_text = "Enter the volume"
+            elif self.height_cm is None:
+                self.note_text = "Enter the level"
+            else:
+                other = LEVEL_SOUNDING if self.input_kind == LEVEL_ULLAGE else LEVEL_ULLAGE
+                self.note_text = (
+                    f"Enter the {self.input_kind}, or tap the field for {other}"
+                )
             return
 
         problem = ""
@@ -222,7 +284,10 @@ class TankScreen(BaseScreen):
             problem = "Trim is not a number"
 
         if not problem:
+            entered = level
             try:
+                if self._is_converted():
+                    level = opposite_level(entered, self.height_cm)
                 self.measurement = measure(
                     tank.mode, self.table, level, temp, density, trim or 0.0,
                     self.capacity if tank.mode == MODE_DIRECT else None,
@@ -245,6 +310,11 @@ class TankScreen(BaseScreen):
             f"{number(result.volume15_m3, 3)} m³ at 15 °C"
         )
         note = f"VCF {result.vcf:.4f}  ·  density in air {result.wcf:.4f}"
+        if self._is_converted():
+            note = (
+                f"{trimmed(self.height_cm, 2)} - {trimmed(entered, 2)} = "
+                f"{tank.level_kind} {trimmed(level, 2)} cm\n{note}"
+            )
         if self.measurement.trim_clamped:
             note += (
                 f"\nTrim is outside the table, "
@@ -268,6 +338,8 @@ class TankScreen(BaseScreen):
             volume=result.volume_observed_m3,
             vcf=result.vcf,
             mass=result.mass_mt,
+            measured=self._value("level") if self._is_converted() else None,
+            measured_kind=self.input_kind if self._is_converted() else None,
         )
         if abs(density - self.tank.density) > 1e-9:
             self.db.set_tank_density(self.tank.id, density)

@@ -142,6 +142,50 @@ def test_main_flows(tmp_path):
         assert (reading.level, reading.temperature) == (50.0, 40.0)
         assert app.manager.current == "home"
 
+    def level_field_swaps_to_ullage():
+        tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
+        app.open_tank(tank.id)  # its table ends at 154 cm
+        calc = screen("tank")
+        field = calc.fields["level"]
+        keys("114")
+        volume = calc.measurement.volume
+        field.dispatch("on_release")
+        assert (field.label, field.text) == ("Ullage", "40")
+        assert calc.measurement.volume == volume  # same fuel level
+        assert "154 - 40 = sounding 114 cm" in calc.note_text
+        keys("54")  # replaces the converted number
+        assert field.text == "54"
+        assert calc.measurement.level == 100
+        assert calc.measurement.volume == pytest.approx(95.64)
+        keys(["clear"])
+        keys("200")
+        assert calc.measurement is None and "exceeds the height" in calc.note_text
+        keys(["clear"])
+        keys("54")
+        calc.fields["temp"].dispatch("on_release")
+        field.dispatch("on_release")  # only selects the field again
+        assert field.label == "Ullage"
+        calc.save()
+        reading = app.db.last_reading(tank.id)
+        assert (reading.level, reading.measured) == (100, 54)
+
+        # The choice is remembered; a taller tank moves the sounding.
+        tank = app.db.tank(tank.id)
+        app.db.update_tank(tank.id, tank.name, tank.fuel_id, tank.mode,
+                           tank.density, tank.level_kind, height=160)
+        app.open_tank(tank.id)
+        assert calc.fields["level"].label == "Ullage"
+        keys("60")
+        assert calc.measurement.level == 100
+        app.go("tank_edit", tank_id=tank.id)
+        assert screen("tank_edit").ids.height.text == "160"
+        screen("tank_edit").ids.height.text = ""
+        screen("tank_edit").save()
+        assert app.db.tank(tank.id).height is None
+        assert calc.fields["level"].label == "Ullage"
+        calc.swap_level_kind()
+        app.home()
+
     def bad_input_is_reported():
         tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
         app.open_tank(tank.id)
@@ -248,6 +292,7 @@ def test_main_flows(tmp_path):
         touched_tank_is_open,
         home_cards_follow_the_vessel,
         bundled_vessel,
+        level_field_swaps_to_ullage,
         bad_input_is_reported,
         new_vessel_and_tank,
         direct_tank_and_other_screens,
@@ -279,4 +324,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 8
+    assert len(done) == 9

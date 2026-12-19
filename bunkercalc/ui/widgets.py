@@ -66,6 +66,7 @@ class ValueField(ButtonBehavior, MDBoxLayout):
     unit = StringProperty()
     text = StringProperty()
     placeholder = StringProperty()
+    icon = StringProperty()
     active = BooleanProperty(False)
     invalid = BooleanProperty(False)
 

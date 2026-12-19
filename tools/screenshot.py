@@ -80,6 +80,8 @@ def main() -> None:
             ("home", lambda: app.home()),
             ("tank", lambda: (app.open_tank(tank_id("1P")), typed("92.5"),
                               typed(["next"]), typed("46"))),
+            ("tank_ullage", lambda: (app.back(), app.open_tank(tank_id("1P")), typed("114"),
+                                     app.manager.get_screen("tank").field_tapped("level"))),
             ("tank_error", lambda: typed(["next", "next", "9", "9", "9"])),
             ("tank_direct", lambda: (app.back(), app.open_tank(tank_id("ServPort")),
                                      typed("42.3"))),

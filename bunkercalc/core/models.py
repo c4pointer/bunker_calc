@@ -42,6 +42,8 @@ class Tank:
     density: float  # density at 15 degC used for the next calculation, kg/l
     capacity: Optional[float]  # m3, optional for direct tanks
     position: int = 0
+    height: Optional[float] = None  # reference height, cm; None = table maximum
+    input_kind: Optional[str] = None  # how the level was last entered
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,10 @@ class Reading:
     volume: float  # observed volume, m3
     vcf: float
     mass: float  # metric tons in air
+    # What was read from the tape when it was not the level of the table:
+    # the ullage for a sounding table and the other way round.
+    measured: Optional[float] = None  # cm
+    measured_kind: Optional[str] = None
 
 
 @dataclass(frozen=True)

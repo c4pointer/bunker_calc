@@ -86,6 +86,13 @@ MIGRATIONS: tuple[str, ...] = (
         value TEXT NOT NULL
     ) WITHOUT ROWID;
     """,
+    # 2: ullage and sounding can be entered for any tank
+    """
+    ALTER TABLE tank ADD COLUMN height REAL;
+    ALTER TABLE tank ADD COLUMN input_kind TEXT;
+    ALTER TABLE reading ADD COLUMN measured REAL;
+    ALTER TABLE reading ADD COLUMN measured_kind TEXT;
+    """,
 )
 
 DEFAULT_FUELS = (
@@ -111,13 +118,13 @@ def _number(value, what: str) -> float:
     return number
 
 
-def _capacity(value) -> Optional[float]:
-    """Tank capacity in m3: ``None`` or a finite positive number."""
+def _positive(value, what: str) -> Optional[float]:
+    """``None`` or a finite positive number."""
     if value is None:
         return None
-    number = _number(value, "Capacity")
+    number = _number(value, what)
     if number <= 0:
-        raise StorageError("Capacity must be positive")
+        raise StorageError(f"{what} must be positive")
     return number
 
 
@@ -330,6 +337,8 @@ class Database:
             density=row["density"],
             capacity=row["capacity"],
             position=row["position"],
+            height=row["height"],
+            input_kind=row["input_kind"],
         )
 
     def tanks(self, vessel_id: int) -> list[Tank]:
@@ -367,11 +376,13 @@ class Database:
         density: Optional[float] = None,
         level_kind: str = LEVEL_SOUNDING,
         capacity: Optional[float] = None,
+        height: Optional[float] = None,
     ) -> int:
         if density is None:
             density = self.fuel(fuel_id).density
         name = self._check_tank(name, mode, level_kind, density)
-        capacity = _capacity(capacity)
+        capacity = _positive(capacity, "Capacity")
+        height = _positive(height, "Height")
         try:
             with self._conn:
                 position = self._conn.execute(
@@ -381,9 +392,10 @@ class Database:
                 ).fetchone()[0]
                 cursor = self._conn.execute(
                     "INSERT INTO tank (vessel_id, name, fuel_id, mode, level_kind, "
-                    "density, capacity, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "density, capacity, position, height) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (vessel_id, name, fuel_id, mode, level_kind, float(density),
-                     capacity, position),
+                     capacity, position, height),
                 )
                 return cursor.lastrowid
         except sqlite3.IntegrityError as exc:
@@ -398,19 +410,31 @@ class Database:
         density: float,
         level_kind: str = LEVEL_SOUNDING,
         capacity: Optional[float] = None,
+        height: Optional[float] = None,
     ) -> None:
         name = self._check_tank(name, mode, level_kind, density)
-        capacity = _capacity(capacity)
+        capacity = _positive(capacity, "Capacity")
+        height = _positive(height, "Height")
         try:
             with self._conn:
                 self._conn.execute(
                     "UPDATE tank SET name = ?, fuel_id = ?, mode = ?, "
-                    "level_kind = ?, density = ?, capacity = ? WHERE id = ?",
+                    "level_kind = ?, density = ?, capacity = ?, height = ? "
+                    "WHERE id = ?",
                     (name, fuel_id, mode, level_kind, float(density), capacity,
-                     tank_id),
+                     height, tank_id),
                 )
         except sqlite3.IntegrityError as exc:
             raise StorageError(f"Tank {name} already exists") from exc
+
+    def set_tank_input(self, tank_id: int, kind: str) -> None:
+        """Remember whether the level is entered as sounding or ullage."""
+        if kind not in LEVEL_KINDS:
+            raise StorageError(f"Unknown level kind {kind}")
+        with self._conn:
+            self._conn.execute(
+                "UPDATE tank SET input_kind = ? WHERE id = ?", (kind, tank_id)
+            )
 
     def set_tank_density(self, tank_id: int, density: float) -> None:
         with self._conn:
@@ -495,6 +519,8 @@ class Database:
             volume=row["volume"],
             vcf=row["vcf"],
             mass=row["mass"],
+            measured=row["measured"],
+            measured_kind=row["measured_kind"],
         )
 
     def add_reading(
@@ -508,13 +534,16 @@ class Database:
         vcf: float,
         mass: float,
         taken_at: Optional[str] = None,
+        measured: Optional[float] = None,
+        measured_kind: Optional[str] = None,
     ) -> int:
         with self._conn:
             cursor = self._conn.execute(
                 "INSERT INTO reading (tank_id, taken_at, level, trim, temperature, "
-                "density, volume, vcf, mass) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "density, volume, vcf, mass, measured, measured_kind) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (tank_id, taken_at or _now(), level, trim, temperature, density,
-                 volume, vcf, mass),
+                 volume, vcf, mass, measured, measured_kind),
             )
             return cursor.lastrowid
 

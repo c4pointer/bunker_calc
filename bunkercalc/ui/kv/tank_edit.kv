@@ -115,6 +115,26 @@
                     ChoiceRow:
                         id: kind
 
+                    MDTextField:
+                        id: height
+                        mode: "outlined"
+                        multiline: False
+                        input_filter: numeric_filter
+
+                        MDTextFieldHintText:
+                            text: "Max height, cm"
+
+                    MDLabel:
+                        text:
+                            "From the point where the tape starts down to the tank " \
+                            "bottom; leave empty to use the last level of the table. " \
+                            "Sounding = max height - ullage."
+                        adaptive_height: True
+                        font_style: "Body"
+                        role: "small"
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onSurfaceVariantColor
+
                     SectionTitle:
                         text: "Sounding table"
 

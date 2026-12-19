@@ -15,6 +15,8 @@ packaged for Android with Buildozer.
 - **Sounding tables with interpolation.** Levels do not have to be whole
   centimetres, and tables with several trim columns are interpolated between
   the columns.
+- **Sounding or ullage.** Tap the level field to switch; sounding = max height -
+  ullage. The max height is the end of the table unless set in the tank settings.
 - **Direct-volume tanks** for service and settling tanks read from a gauge.
 - **Any tank table can be imported** from CSV, TSV, TXT or XLSX. The importer
   finds the numeric block on its own: any common delimiter, decimal point or

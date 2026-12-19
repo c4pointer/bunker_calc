@@ -51,6 +51,8 @@ def export_vessel(db: Database, vessel_id: int) -> dict[str, Any]:
         }
         if tank.capacity:
             item["capacity"] = tank.capacity
+        if tank.height:
+            item["height"] = tank.height
         table = db.table(tank.id)
         if table is not None:
             item["table"] = [
@@ -135,6 +137,7 @@ def import_vessel(
                 density=float(item["density"]),
                 level_kind=level_kind,
                 capacity=item.get("capacity"),
+                height=item.get("height"),
             )
             rows = [
                 (float(curve["trim"]), float(level), float(volume))

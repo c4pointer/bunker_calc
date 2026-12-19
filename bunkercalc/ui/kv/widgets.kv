@@ -1,4 +1,5 @@
 #:import dp kivy.metrics.dp
+#:import sp kivy.metrics.sp
 
 <WideButton@MDButton>:
     theme_width: "Custom"
@@ -167,16 +168,34 @@
         else (app.theme_cls.primaryColor if root.active else app.theme_cls.transparentColor)
     line_width: dp(1.5)
 
-    MDLabel:
-        text: root.label + (", " + root.unit if root.unit else "")
-        font_style: "Label"
-        role: "medium"
+    MDBoxLayout:
         adaptive_height: True
-        shorten: True
-        theme_text_color: "Custom"
-        text_color:
-            app.theme_cls.onPrimaryContainerColor if root.active \
-            else app.theme_cls.onSurfaceVariantColor
+
+        MDLabel:
+            text: root.label + (", " + root.unit if root.unit else "")
+            font_style: "Label"
+            role: "medium"
+            adaptive_height: True
+            shorten: True
+            shorten_from: "right"
+            pos_hint: {"center_y": .5}
+            theme_text_color: "Custom"
+            text_color:
+                app.theme_cls.onPrimaryContainerColor if root.active \
+                else app.theme_cls.onSurfaceVariantColor
+
+        MDIcon:
+            icon: root.icon if root.icon else "blank"
+            opacity: 1 if root.icon else 0
+            theme_font_size: "Custom"
+            font_size: "16sp"
+            size_hint: None, None
+            size: (sp(16) if root.icon else 0), sp(16)
+            pos_hint: {"center_y": .5}
+            theme_icon_color: "Custom"
+            icon_color:
+                app.theme_cls.onPrimaryContainerColor if root.active \
+                else app.theme_cls.onSurfaceVariantColor
 
     MDLabel:
         text: root.text if root.text else root.placeholder

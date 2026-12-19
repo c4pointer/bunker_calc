@@ -55,6 +55,7 @@ class TankEditScreen(BaseScreen):
             ids.name.text = ""
             ids.density.text = f"{fuel.density:.4f}"
             ids.capacity.text = ""
+            ids.height.text = ""
             ids.mode.value = MODE_TABLE
             ids.kind.value = LEVEL_SOUNDING
         else:
@@ -64,6 +65,7 @@ class TankEditScreen(BaseScreen):
             ids.name.text = tank.name
             ids.density.text = f"{tank.density:.4f}"
             ids.capacity.text = trimmed(tank.capacity, 3) if tank.capacity else ""
+            ids.height.text = trimmed(tank.height, 2) if tank.height else ""
             ids.mode.value = tank.mode
             ids.kind.value = tank.level_kind
         self._set_fuel(fuel)
@@ -123,17 +125,23 @@ class TankEditScreen(BaseScreen):
         if ids.capacity.text.strip() and (capacity is None or capacity <= 0):
             snack("Capacity is not a number")
             return False
+        height = parse_float(ids.height.text) if ids.height.text.strip() else None
+        if ids.height.text.strip() and (height is None or height <= 0):
+            snack("Height is not a number")
+            return False
         mode = ids.mode.value
         try:
             if self.tank_id:
                 self.db.update_tank(
                     self.tank_id, ids.name.text, self.fuel_id, mode, density,
                     ids.kind.value, capacity if mode == MODE_DIRECT else None,
+                    height,
                 )
             else:
                 self.tank_id = self.db.add_tank(
                     self.app.vessel_id, ids.name.text, self.fuel_id, mode, density,
                     ids.kind.value, capacity if mode == MODE_DIRECT else None,
+                    height,
                 )
         except StorageError as exc:
             snack(str(exc))
