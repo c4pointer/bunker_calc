@@ -23,5 +23,8 @@ class BaseScreen(MDScreen):
     def refresh(self) -> None:
         """Reload the data shown by the screen."""
 
+    def commit(self) -> None:
+        """Store edits that need no confirmation; called before leaving."""
+
     def on_pre_enter(self, *_args) -> None:
         self.refresh()

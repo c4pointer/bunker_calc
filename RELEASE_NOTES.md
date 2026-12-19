@@ -1,12 +1,11 @@
-First test version of the rewritten BunkerCalc.
+Version beta.3 cannot install updates by itself because of a bug. Download the
+APK from the release page and open it: it installs over beta.3 and keeps all
+data. From beta.4 on, updates work from inside the app.
 
-- Enter the level as sounding or ullage: tap the field to switch.
-- Import any tank table from CSV or XLSX, with or without trim columns.
-- Move a vessel with all its tanks to another phone as one file.
-- Reading history and a bunker report to share.
-- Correct mass for fuel colder than 15 °C (1.x calculated it too low).
-- Updates from inside the app.
+- Every tank keeps its own density: change it on the tank screen and it is
+  saved at once, no sounding needed. The tank list shows it.
+- Coming back to a field starts a new number instead of adding digits to the
+  old one.
+- Fixed updating from inside the app; its progress is always visible.
 
-Installing: for 64-bit ARM phones with Android 7 or newer. Version 1.x stays
-installed next to it. A debug build of 2.0 has to be uninstalled first, which
-removes its readings.
+For 64-bit ARM phones with Android 7 or newer.

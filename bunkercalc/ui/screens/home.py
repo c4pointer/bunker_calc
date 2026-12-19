@@ -64,7 +64,7 @@ class HomeScreen(BaseScreen):
         for status in statuses:
             reading = status.reading
             if reading is None:
-                detail = "Not measured yet"
+                detail = f"Not measured yet  ·  {status.tank.density:.4f}"
                 mass = "-"
                 volume = (
                     f"max {trimmed(status.capacity, 0)} m³" if status.capacity else " "
@@ -74,6 +74,9 @@ class HomeScreen(BaseScreen):
                 if status.tank.mode != MODE_DIRECT and reading.level is not None:
                     parts.append(f"{trimmed(reading.level, 2)} cm")
                 parts.append(f"{trimmed(reading.temperature, 1)} °C")
+                parts.append(f"{reading.density:.4f}")
+                if abs(reading.density - status.tank.density) >= 5e-5:
+                    parts[-1] += f" (now {status.tank.density:.4f})"
                 parts.append(short_time(reading.taken_at))
                 detail = "  ·  ".join(part for part in parts if part)
                 mass = f"{number(reading.mass, 2)} MT"

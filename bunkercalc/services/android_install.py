@@ -69,6 +69,11 @@ def _is_system_installer(confirm) -> bool:
     return bool(info.flags & ApplicationInfo.FLAG_SYSTEM)
 
 
+def _report(text: str) -> None:
+    if _listener:
+        Clock.schedule_once(lambda dt: _listener(text))
+
+
 def _on_new_intent(intent) -> None:
     """Handle a PackageInstaller status callback.
 
@@ -103,6 +108,7 @@ def _on_new_intent(intent) -> None:
         if _confirmed or confirm is None or not _is_system_installer(confirm):
             Logger.warning("updater: ignored an untrusted confirmation intent")
             _session_id = _token = None
+            _report("Android did not offer its own installer")
             return
         _confirmed = True
         confirm.removeFlags(
@@ -118,9 +124,7 @@ def _on_new_intent(intent) -> None:
         return
     message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) or ""
     Logger.warning(f"updater: install failed, status={status} {message}")
-    if _listener:
-        text = f"Install failed: {message or status}"
-        Clock.schedule_once(lambda dt: _listener(text))
+    _report(f"Install failed: {message or status}")
 
 
 def install_apk(path: str, on_failure: Callable[[str], None]) -> None:
@@ -158,7 +162,11 @@ def install_apk(path: str, on_failure: Callable[[str], None]) -> None:
         intent.setAction(INSTALL_ACTION)
         intent.setPackage(mActivity.getPackageName())
         token = secrets.token_urlsafe(32)
-        intent.putExtra(TOKEN_EXTRA, token)
+        # Not intent.putExtra(): it has many overloads, and pyjnius picks one
+        # that stores a Python string as an array, which reads back as null.
+        extras = autoclass("android.os.Bundle")()
+        extras.putString(TOKEN_EXTRA, token)
+        intent.putExtras(extras)
         flags = PendingIntent.FLAG_UPDATE_CURRENT
         if api_version >= 31:
             flags |= PendingIntent.FLAG_MUTABLE

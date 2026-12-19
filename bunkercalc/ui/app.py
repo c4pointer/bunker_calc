@@ -166,6 +166,11 @@ class BunkerCalcApp(MDApp):
         except Exception as exc:  # must never stop the app from starting
             crashlog.note(f"device details are not available: {exc!r}")
 
+    def on_pause(self) -> bool:
+        # Android may end a paused app without any further notice.
+        self.manager.current_screen.commit()
+        return True
+
     def on_stop(self) -> None:
         if self.db is not None:
             self.db.close()
@@ -175,6 +180,7 @@ class BunkerCalcApp(MDApp):
     def go(self, name: str, **params) -> None:
         """Open a screen, remembering the current one for ``back()``."""
         crashlog.note(f"go {name}")
+        self.manager.current_screen.commit()
         screen = self.manager.get_screen(name)
         screen.setup(**params)
         if self.manager.current != name:
@@ -189,11 +195,13 @@ class BunkerCalcApp(MDApp):
         if not self._history:
             return False
         crashlog.note(f"back to {self._history[-1]}")
+        self.manager.current_screen.commit()
         self.manager.transition.direction = "right"
         self.manager.current = self._history.pop()
         return True
 
     def home(self) -> None:
+        self.manager.current_screen.commit()
         self._history.clear()
         if self.manager.current != "home":
             self.manager.transition.direction = "right"

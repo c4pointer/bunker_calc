@@ -182,6 +182,8 @@ class SettingsScreen(BaseScreen):
                 on_close=android_install.open_install_permission_settings,
             )
             return
+        if self.app.manager.current != self.name:
+            self.app.go(self.name)  # the progress is shown on this screen
         self.busy = True
         self.update_status = "Downloading..."
         target = os.path.join(self.app.cache_dir, "update.apk")

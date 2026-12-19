@@ -148,6 +148,51 @@ def test_main_flows(tmp_path):
         assert (reading.level, reading.temperature) == (50.0, 40.0)
         assert app.manager.current == "home"
 
+    def density_belongs_to_the_tank():
+        """It can be set without a level, and no reading is made of it."""
+        tanks = {t.name: t for t in app.db.tanks(app.vessel_id)}
+        one, two = tanks["2P"], tanks["2S"]
+        calc = screen("tank")
+        density = lambda tank: app.db.tank(tank.id).density
+
+        app.open_tank(one.id)
+        calc.activate("density")
+        keys("0.9321")
+        assert density(one) == one.density  # still typing
+        app.back()
+        assert density(one) == 0.9321
+        assert density(two) == two.density  # the neighbour keeps its fuel
+        assert app.db.last_reading(one.id) is None
+        card = next(c for c in screen("home").ids.tank_list.children
+                    if c.tank_id == one.id)
+        assert "0.9321" in card.detail_text
+
+        app.open_tank(one.id)
+        assert calc.fields["density"].text == "0.9321"
+        calc.activate("density")
+        keys("0.94")
+        calc.activate("temp")  # moving to another field is enough
+        assert density(one) == 0.94
+        calc.activate("density")
+        keys("951")  # kg/m3 is understood too
+        calc.save()
+        assert density(one) == 0.951 and app.manager.current == "tank"
+        calc.activate("temp")
+        calc.activate("density")
+        keys(["back", "back"])  # corrects digit by digit
+        assert calc.fields["density"].text == "9"
+        keys(["clear"])
+        keys("5")
+        assert calc.has_error and calc.fields["density"].invalid
+        app.go("tank_edit", tank_id=one.id)
+        assert density(one) == 0.951  # nonsense is not stored
+        assert screen("tank_edit").ids.density.text == "0.9510"
+        app.back()
+        calc.activate("density")
+        keys("0.96")
+        assert app.on_pause() and density(one) == 0.96  # app put to background
+        app.home()
+
     def level_field_swaps_to_ullage():
         tank = next(t for t in app.db.tanks(app.vessel_id) if t.name == "1P")
         app.open_tank(tank.id)  # its table ends at 154 cm
@@ -299,6 +344,7 @@ def test_main_flows(tmp_path):
         loading_cover_is_gone,
         home_cards_follow_the_vessel,
         bundled_vessel,
+        density_belongs_to_the_tank,
         level_field_swaps_to_ullage,
         bad_input_is_reported,
         new_vessel_and_tank,
@@ -331,4 +377,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 10
+    assert len(done) == 11

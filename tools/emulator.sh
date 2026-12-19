@@ -22,7 +22,7 @@ AVD_HOME=$CACHE/avd
 AVD=bunkercalc
 IMAGE_PACKAGE="system-images;android-34;default;x86_64"
 PACKAGE=org.c4pointer.bunkercalc
-ADB=$SDK/platform-tools/adb
+ADB=$SDK/platform-tools/adb  # always with -e: never touch a connected phone
 
 setup() {
   mkdir -p "$SDK" "$AVD_HOME/$AVD.avd"
@@ -65,8 +65,8 @@ start() {
   ANDROID_SDK_ROOT=$SDK ANDROID_HOME=$SDK ANDROID_AVD_HOME=$AVD_HOME \
     nohup "$SDK/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim \
     -no-snapshot -gpu "${EMULATOR_GPU:-swiftshader_indirect}" > "$CACHE/emulator.log" 2>&1 &
-  "$ADB" wait-for-device
-  until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+  "$ADB" -e wait-for-device
+  until [ "$("$ADB" -e shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
     sleep 2
   done
   echo "emulator is ready"
@@ -75,10 +75,10 @@ start() {
 case "${1:-}" in
   setup) setup ;;
   start) start ;;
-  install) "$ADB" install -r "${2:-$(ls -t "$ROOT"/bin/*.apk | head -n 1)}" ;;
-  run) "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null ;;
-  shot) "$ADB" exec-out screencap -p > "${2:?output file}" ;;
-  log) "$ADB" logcat -d -s python:V ;;
-  stop) "$ADB" emu kill ;;
+  install) "$ADB" -e install -r "${2:-$(ls -t "$ROOT"/bin/*.apk | head -n 1)}" ;;
+  run) "$ADB" -e shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null ;;
+  shot) "$ADB" -e exec-out screencap -p > "${2:?output file}" ;;
+  log) "$ADB" -e logcat -d -s python:V ;;
+  stop) "$ADB" -e emu kill ;;
   *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

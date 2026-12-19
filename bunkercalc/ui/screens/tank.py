@@ -159,7 +159,36 @@ class TankScreen(BaseScreen):
 
     # -- keypad ------------------------------------------------------------
 
+    def commit(self) -> None:
+        self.store_density()
+
+    def store_density(self) -> bool:
+        """Keep an edited density as the tank's own, with or without a reading.
+
+        Every tank holds its own fuel, so the density is a property of the
+        tank. An invalid value is ignored. Returns whether it has changed.
+        """
+        field = self.fields.get("density")
+        if field is None or self.tank is None:
+            return False
+        try:
+            density = round(normalize_density(parse_float(field.text)) / 1000.0, 6)
+        except CalculationError:
+            return False
+        if abs(density - self.tank.density) < 1e-7:
+            return False
+        self.db.set_tank_density(self.tank.id, density)
+        self.tank = self.db.tank(self.tank.id)
+        snack(f"{self.tank.name}: density {density:.4f} saved")
+        return True
+
     def activate(self, key: str) -> None:
+        if self.active == "density" and key != "density":
+            self.store_density()
+        if key != self.active and key in self.fields and self.fields[key].text:
+            # Coming back to a field starts a new number. Digits added to the
+            # old one could make a wrong value that still looks valid.
+            self._fresh.add(key)
         self.active = key
         for name, field in self.fields.items():
             field.active = name == key
@@ -218,7 +247,7 @@ class TankScreen(BaseScreen):
         if key == "clear":
             text = ""
         elif key == "back":
-            text = "" if fresh else text[:-1]
+            text = text[:-1]
         elif key == "sign":
             if self.active in ("temp", "trim"):
                 text = text[1:] if text.startswith("-") else "-" + text
@@ -249,11 +278,22 @@ class TankScreen(BaseScreen):
             field.invalid = False
         tank = self.tank
 
+        density = self._value("density")
+        problem = ""
+        try:
+            rho = normalize_density(density)
+        except CalculationError as exc:
+            self.fields["density"].invalid = True
+            problem = str(exc)
+
         level = self._value("level")
         if level is None:
             self.mass_text = "-"
             self.volume_text = ""
-            if tank.mode == MODE_DIRECT:
+            self.has_error = bool(problem)
+            if problem:
+                self.note_text = problem
+            elif tank.mode == MODE_DIRECT:
                 self.note_text = "Enter the volume"
             elif self.height_cm is None:
                 self.note_text = "Enter the level"
@@ -264,15 +304,8 @@ class TankScreen(BaseScreen):
                 )
             return
 
-        problem = ""
-        density = self._value("density")
         temp = self._value("temp")
-        try:
-            rho = normalize_density(density)
-        except CalculationError as exc:
-            self.fields["density"].invalid = True
-            problem = str(exc)
-        else:
+        if not problem:
             try:
                 volume_correction_factor(rho, temp)
             except CalculationError as exc:
@@ -323,26 +356,26 @@ class TankScreen(BaseScreen):
         self.note_text = note
 
     def save(self) -> None:
+        density_changed = self.store_density()
         measurement = self.measurement
         if measurement is None:
+            if density_changed and self._value("level") is None:
+                return  # only the density was meant to be saved
             snack(self.note_text or "Nothing to save")
             return
         result = measurement.result
-        density = result.density15_kg_m3 / 1000.0
         self.db.add_reading(
             self.tank.id,
             level=measurement.level,
             trim=measurement.trim,
             temperature=result.temperature_c,
-            density=density,
+            density=self.tank.density,
             volume=result.volume_observed_m3,
             vcf=result.vcf,
             mass=result.mass_mt,
             measured=self._value("level") if self._is_converted() else None,
             measured_kind=self.input_kind if self._is_converted() else None,
         )
-        if abs(density - self.tank.density) > 1e-9:
-            self.db.set_tank_density(self.tank.id, density)
         if "trim" in self.fields:
             self.db.set_vessel_trim(self.tank.vessel_id, self._value("trim") or 0.0)
         snack(f"{self.tank.name}: {number(result.mass_mt, 3)} MT saved")
