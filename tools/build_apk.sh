@@ -28,8 +28,10 @@ args=(
   -v "$ROOT":/home/user/hostcwd
   -v "$CACHE/global":/home/user/.buildozer
   -v "$CACHE/project":/home/user/hostcwd/.buildozer
-  # Keeps the debug signing key, so debug builds can update each other.
+  # Keeps the debug signing key, so debug builds can update each other. Gradle
+  # looks for it in Java's user.home, which ignores $HOME, hence the variable.
   -v "$CACHE/dot-android":/home/user/.android
+  -e ANDROID_USER_HOME=/home/user/.android
 )
 [ -n "${APP_ANDROID_ARCHS:-}" ] && args+=(-e "APP_ANDROID_ARCHS=$APP_ANDROID_ARCHS")
 
