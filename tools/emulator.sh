@@ -10,6 +10,8 @@
 #   tools/emulator.sh log              show the app's Python log
 #   tools/emulator.sh stop             shut the emulator down
 #
+# EMULATOR_GPU=host renders on the graphics card instead of the CPU.
+#
 # Build an emulator APK first: APP_ANDROID_ARCHS=x86_64 tools/build_apk.sh debug
 set -euo pipefail
 
@@ -62,7 +64,7 @@ INI
 start() {
   ANDROID_SDK_ROOT=$SDK ANDROID_HOME=$SDK ANDROID_AVD_HOME=$AVD_HOME \
     nohup "$SDK/emulator/emulator" -avd "$AVD" -no-window -no-audio -no-boot-anim \
-    -no-snapshot -gpu swiftshader_indirect > "$CACHE/emulator.log" 2>&1 &
+    -no-snapshot -gpu "${EMULATOR_GPU:-swiftshader_indirect}" > "$CACHE/emulator.log" 2>&1 &
   "$ADB" wait-for-device
   until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
     sleep 2
@@ -78,5 +80,5 @@ case "${1:-}" in
   shot) "$ADB" exec-out screencap -p > "${2:?output file}" ;;
   log) "$ADB" logcat -d -s python:V ;;
   stop) "$ADB" emu kill ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

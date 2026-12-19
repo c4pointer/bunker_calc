@@ -128,10 +128,10 @@ class TankScreen(BaseScreen):
         # Prefilled values are replaced by the first key press.
         self._fresh = {key for key in self.order if values[key]}
         self.activate("level")
-        self._build_keypad()
+        self.build_keypad()
         self.recalculate()
 
-    def _build_keypad(self) -> None:
+    def build_keypad(self) -> None:
         pad = self.ids.keypad
         if pad.children:
             return

@@ -7,6 +7,7 @@ Without a display use the SDL offscreen driver or xvfb::
 """
 
 import os
+import time
 
 import pytest
 
@@ -26,13 +27,18 @@ CSV = (
 def test_main_flows(tmp_path):
     os.environ.setdefault("KIVY_NO_ARGS", "1")
     os.environ.setdefault("KIVY_NO_FILELOG", "1")
+    from kivy.base import EventLoop
     from kivy.clock import Clock
+    from kivy.core.window import Window
+    from kivy.input.motionevent import MotionEvent
 
     from bunkercalc.core.models import LEVEL_ULLAGE, MODE_DIRECT
     from bunkercalc.ui.app import BunkerCalcApp
 
     app = BunkerCalcApp(db_path=str(tmp_path / "ui.db"))
     done = []
+    RETRY = object()  # returned by a step whose precondition is not met yet
+    deadline = [0.0]
 
     def screen(name):
         return app.manager.get_screen(name)
@@ -40,6 +46,57 @@ def test_main_flows(tmp_path):
     def keys(sequence):
         for key in sequence:
             screen("tank").press(key)
+
+    class Touch(MotionEvent):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, is_touch=True, type_id="touch", **kwargs)
+            self.profile = ["pos"]
+
+        def depack(self, args):
+            self.sx, self.sy = args
+            super().depack(args)
+
+    def touch_opens_a_tank():
+        """A finger tap, unlike the direct calls below, goes through layout."""
+        card = screen("home").ids.tank_list.children[-1]
+        if card.width <= 300:
+            return RETRY  # the first layout pass is not done yet
+        assert card.tank_name == "1P"
+        x, y = card.to_window(*card.center)
+        touch = Touch("test", 1, (x / Window.width, y / Window.height))
+        EventLoop.post_dispatch_input("begin", touch)
+        EventLoop.post_dispatch_input("end", touch)
+
+    def touched_tank_is_open():
+        if app.manager.current != "tank":
+            return RETRY
+        assert screen("tank").title == "1P"
+        app.home()
+
+    def home_cards_follow_the_vessel():
+        """Cards are reused, so nothing of the previous vessel may remain."""
+        box = screen("home").ids.tank_list
+        ocean = app.vessel_id
+        before = list(box.children)
+        first = app.db.tanks(ocean)[0]
+        reading = app.db.add_reading(first.id, 50, 0, 15, 0.95, 42.0, 1.0, 40.0)
+        app.home()
+        assert list(box.children) == before  # updated in place
+        assert box.children[-1].mass_text == "40.00 MT"
+        small = app.db.add_vessel("Two Tanks")
+        fuel = app.db.fuel_by_code("MDO").id
+        ids = [app.db.add_tank(small, name, fuel) for name in ("A", "B")]
+        app.select_vessel(small)
+        cards = list(reversed(box.children))
+        assert [(c.tank_id, c.tank_name) for c in cards] == list(zip(ids, "AB"))
+        assert [(c.fuel_code, c.mass_text, c.fill_ratio) for c in cards] == [
+            ("MDO", "-", -1)
+        ] * 2
+        app.db.delete_reading(reading)
+        app.select_vessel(ocean)
+        names = [c.tank_name for c in reversed(box.children)]
+        assert names == [tank.name for tank in app.db.tanks(ocean)]
+        app.db.delete_vessel(small)
 
     def bundled_vessel():
         assert app.vessel_name == "Viking Ocean"
@@ -153,6 +210,9 @@ def test_main_flows(tmp_path):
         assert len(screen("home").ids.totals.children) == 2
 
     steps = [
+        touch_opens_a_tank,
+        touched_tank_is_open,
+        home_cards_follow_the_vessel,
         bundled_vessel,
         bad_input_is_reported,
         new_vessel_and_tank,
@@ -160,23 +220,29 @@ def test_main_flows(tmp_path):
     ]
 
     def run_step(_dt):
-        step = steps.pop(0)
+        step = steps[0]
+        deadline[0] = deadline[0] or time.monotonic() + 10
         try:
-            step()
+            if step() is RETRY:
+                assert time.monotonic() < deadline[0], f"{step.__name__} timed out"
+                Clock.schedule_once(run_step, 0.02)
+                return
+            steps.pop(0)
+            deadline[0] = 0.0
             done.append(step.__name__)
         except BaseException as exc:  # surface the failure after the loop ends
             done.append(exc)
             app.stop()
             return
         if steps:
-            Clock.schedule_once(run_step, 0.3)
+            Clock.schedule_once(run_step, 0)
         else:
-            Clock.schedule_once(lambda _dt: app.stop(), 0.3)
+            Clock.schedule_once(lambda _dt: app.stop(), 0)
 
-    Clock.schedule_once(run_step, 1.0)
+    Clock.schedule_once(run_step, 0)
     app.run()
 
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 4
+    assert len(done) == 7

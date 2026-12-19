@@ -10,6 +10,22 @@ from ..widgets import TankCard, TotalRow
 from .base import BaseScreen
 
 
+def _sync(box, widget_class, items: list[dict]) -> None:
+    """Show one widget per item, reusing the widgets already in the box.
+
+    Building a KivyMD card is slow (hundreds of milliseconds for a full tank
+    list on a phone), while updating its properties is almost free.
+    """
+    widgets = list(reversed(box.children))  # children are stored last-first
+    for widget in widgets[len(items):]:
+        box.remove_widget(widget)
+    for widget, values in zip(widgets, items):
+        for name, value in values.items():
+            setattr(widget, name, value)
+    for values in items[len(widgets):]:
+        box.add_widget(widget_class(**values))
+
+
 class HomeScreen(BaseScreen):
     has_vessel = BooleanProperty(False)
     has_tanks = BooleanProperty(False)
@@ -20,9 +36,9 @@ class HomeScreen(BaseScreen):
         self.has_vessel = bool(app.vessel_id)
         totals_box = self.ids.totals
         tank_box = self.ids.tank_list
-        totals_box.clear_widgets()
-        tank_box.clear_widgets()
         if not self.has_vessel:
+            _sync(totals_box, TotalRow, [])
+            _sync(tank_box, TankCard, [])
             self.has_tanks = False
             self.empty_text = "No vessel yet.\nAdd one or import a vessel file."
             return
@@ -30,16 +46,21 @@ class HomeScreen(BaseScreen):
         statuses = self.db.overview(app.vessel_id)
         self.has_tanks = bool(statuses)
         self.empty_text = "" if statuses else "This vessel has no tanks yet."
-        for total in self.db.totals(app.vessel_id):
-            totals_box.add_widget(
-                TotalRow(
+        _sync(
+            totals_box,
+            TotalRow,
+            [
+                dict(
                     fuel_code=total.fuel.code,
                     fuel_color=total.fuel.color,
                     mass_text=f"{number(total.mass, 2)} MT",
                     volume_text=f"{number(total.volume, 2)} m³",
                     note_text=f"{total.tanks_measured} of {total.tanks_total}\ntanks",
                 )
-            )
+                for total in self.db.totals(app.vessel_id)
+            ],
+        )
+        cards = []
         for status in statuses:
             reading = status.reading
             if reading is None:
@@ -58,8 +79,8 @@ class HomeScreen(BaseScreen):
                 mass = f"{number(reading.mass, 2)} MT"
                 volume = f"{number(reading.volume, 2)} m³"
             ratio = status.fill_ratio
-            tank_box.add_widget(
-                TankCard(
+            cards.append(
+                dict(
                     tank_id=status.tank.id,
                     tank_name=status.tank.name,
                     fuel_code=status.fuel.code,
@@ -70,6 +91,7 @@ class HomeScreen(BaseScreen):
                     fill_ratio=-1 if ratio is None else ratio,
                 )
             )
+        _sync(tank_box, TankCard, cards)
 
     def add_tank(self) -> None:
         if self.app.vessel_id:

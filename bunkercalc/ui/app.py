@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.lang import Builder
 from kivy.logger import Logger
@@ -87,6 +88,11 @@ class BunkerCalcApp(MDApp):
         Window.bind(on_keyboard=self._on_keyboard)
         self.manager.current_screen.refresh()
         self.manager.get_screen("settings").check_updates_on_start()
+        # Building the keypad takes a noticeable time on a phone; do it right
+        # after the first frame instead of when the first tank is opened.
+        Clock.schedule_once(
+            lambda _dt: self.manager.get_screen("tank").build_keypad(), 0
+        )
 
     def on_stop(self) -> None:
         if self.db is not None:
