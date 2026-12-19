@@ -390,6 +390,20 @@ def test_main_flows(tmp_path):
         for kind, magic in (("pdf", b"%PDF"), ("xlsx", b"PK"), ("csv", b"\xef\xbb\xbf")):
             name, content = screen("report").render(kind)
             assert name.endswith("." + kind) and content.startswith(magic)
+        screen("report").export("pdf")
+        ask = screen("report_details")
+        assert app.manager.current == "report_details" and ask.kind_name == "PDF"
+        assert ask.ids.port.text == "" and ask.ids.date.text
+        ask.ids.port.text, ask.ids.date.text = "  Odesa ", "nonsense"
+        ask.create()
+        assert ask.error and not ask.busy  # nothing is made with a wrong date
+        ask.ids.date.text = "31.12.2026"
+        ask.create()
+        assert ask.busy and not ask.error
+        app.back()
+        screen("report").export("csv")
+        assert ask.ids.port.text == "Odesa"  # offered again for this vessel
+        app.back()
         app.home()
         # An opted-out update check must stay off when the screen loads.
         app.db.set_setting("update_auto", "0")

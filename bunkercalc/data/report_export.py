@@ -15,6 +15,7 @@ METHOD = (
 )
 NAVY = (14, 27, 42)
 AMBER = (255, 179, 0)
+SIGNATURE = 18  # mm below the table for the signature line
 
 
 def _safe(text: str) -> str:
@@ -43,6 +44,8 @@ def to_csv(report: BunkerReport) -> bytes:
     writer = csv.writer(out, lineterminator="\r\n", quoting=csv.QUOTE_ALL)
     writer.writerow(["Bunker report", _safe(report.vessel)])
     writer.writerow(["Date", report.date_text])
+    for title, value in report.details.lines:
+        writer.writerow([title, _safe(value)])
     writer.writerow(["Trim", report.trim])
     writer.writerow([])
     writer.writerow([title for title, _, _ in COLUMNS])
@@ -66,6 +69,9 @@ def to_csv(report: BunkerReport) -> bytes:
             writer.writerow([text(getattr(row, name), dec) for _, name, dec in COLUMNS])
         total(_total_label(f"Total {group.code}", group.totals), group.totals)
     total(_total_label("TOTAL", report.totals), report.totals)
+    writer.writerow([])
+    writer.writerow([_safe(report.details.signed_as), _safe(report.details.officer)])
+    writer.writerow(["Signature", ""])
     return out.getvalue().encode("utf-8-sig")  # the mark makes Excel read UTF-8
 
 
@@ -87,7 +93,8 @@ def to_xlsx(report: BunkerReport) -> bytes:
         return cell
 
     put(1, 1, f"{report.vessel} - bunker report", font=Font(bold=True, size=14))
-    put(2, 1, report.date_text)
+    facts = [report.date_text, *(f"{t}: {v}" for t, v in report.details.lines)]
+    put(2, 1, "  ·  ".join(facts))
     put(3, 1, report.trim)
     head = 5
     line = Side(style="thin", color="B8C2CC")
@@ -115,7 +122,13 @@ def to_xlsx(report: BunkerReport) -> bytes:
             fill_row(row)
         fill_row(group.totals, _total_label(f"Total {group.code}", group.totals), "E8EDF2")
     fill_row(report.totals, _total_label("TOTAL", report.totals), "FFD980")
-    put(row_number + 2, 1, METHOD, font=Font(italic=True, size=9))
+    sign = row_number + 3
+    put(sign, 1, report.details.signed_as, font=Font(bold=True))
+    put(sign, 4, report.details.officer or None)
+    put(sign, 8, "Signature", font=Font(bold=True))
+    for column in (4, 5, 6, 9, 10, 11):  # lines to write on
+        sheet.cell(row=sign, column=column).border = Border(bottom=Side(style="thin"))
+    put(sign + 2, 1, METHOD, font=Font(italic=True, size=9))
     for column, width in enumerate((28, 8, 11, 10, 9, 11, 12, 9, 12, 12, 17), start=1):
         sheet.column_dimensions[get_column_letter(column)].width = width
     sheet.row_dimensions[head].height = 32
@@ -134,7 +147,10 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
     from fpdf import FPDF
 
     widths = (40, 15, 22, 20, 19, 25, 26, 18, 30, 28, 34)  # 277 mm: A4 landscape
-    height = 6.6
+    # Rows get a little lower when that keeps everything on a single page.
+    lines = sum(len(group.rows) + 2 for group in report.groups) + 1
+    room = 210 - 15 - 39 - SIGNATURE - 2.5 - 1.5 * len(report.groups)
+    height = min(6.6, room / lines) if room / lines >= 4.7 else 6.6
 
     class Document(FPDF):
         def header(self) -> None:
@@ -145,12 +161,15 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
             self.set_text_color(255)
             self.set_xy(10, 6)
             self.set_font("Roboto", "B", 17)
-            self.cell(180, 8, _fit(self, report.vessel, 180))
+            self.cell(150, 8, _fit(self, report.vessel, 150))
             self.set_font("Roboto", "", 10)
-            self.set_xy(190, 6)
-            self.cell(97, 6, report.date_text, align="R")
+            facts = "  ·  ".join(f"{title}: {value}" for title, value in report.details.lines)
+            self.set_xy(160, 6)
+            self.cell(127, 6, report.date_text, align="R")
+            self.set_xy(130, 14.5)
+            self.cell(157, 5, _fit(self, facts, 157), align="R")
             self.set_xy(10, 14.5)
-            self.cell(180, 5, "Bunker report  ·  " + report.trim)
+            self.cell(120, 5, "Bunker report  ·  " + report.trim)
             self.set_xy(10, 31)
             self.set_font("Roboto", "B", 8.5)
             self.set_fill_color(*NAVY)
@@ -230,9 +249,27 @@ def to_pdf(report: BunkerReport, font_dir: str) -> bytes:
         pdf.set_font("Roboto", "B", 9)
         pdf.set_text_color(*NAVY)
         row_cells(group.totals, (226, 232, 238), _total_label(f"Total {group.code}", group.totals))
-    new_page_if_needed(2)
+    if pdf.get_y() + height + 2.5 + SIGNATURE > pdf.h - 15:
+        pdf.add_page()  # the total and the signature stay together
     pdf.ln(2.5)
     pdf.set_font("Roboto", "B", 10.5)
     pdf.set_text_color(*NAVY)
     row_cells(report.totals, (255, 217, 128), _total_label("TOTAL", report.totals))
+
+    line_y = pdf.get_y() + 11
+    pdf.set_draw_color(*NAVY)
+    pdf.set_line_width(0.25)
+    fields = (
+        (10, 125, report.details.signed_as, report.details.officer),
+        (145, 75, "Signature", ""),
+        (230, 57, "Date", ""),
+    )
+    for x, width, caption, value in fields:
+        pdf.line(x, line_y, x + width, line_y)
+        pdf.set_font("Roboto", "B", 10)
+        pdf.set_xy(x, line_y - 6)
+        pdf.cell(width, 5.5, _fit(pdf, value, width))
+        pdf.set_font("Roboto", "", 8)
+        pdf.set_xy(x, line_y + 0.6)
+        pdf.cell(width, 4, _fit(pdf, caption, width))
     return bytes(pdf.output())

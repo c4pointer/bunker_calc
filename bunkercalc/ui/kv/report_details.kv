@@ -1,0 +1,101 @@
+#:import dp kivy.metrics.dp
+
+<ReportDetailsScreen>:
+    name: "report_details"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: "Report details"
+
+        MDScrollView:
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: dp(16), dp(8), dp(16), dp(28)
+                spacing: dp(16)
+
+                MDLabel:
+                    text: "All optional. Leave a field empty to keep it out of the report."
+                    adaptive_height: True
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onSurfaceVariantColor
+
+                MDTextField:
+                    id: port
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Port"
+
+                MDTextField:
+                    id: voyage
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Voyage number"
+
+                MDTextField:
+                    id: date
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Report date and time"
+
+                MDTextField:
+                    id: officer
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Name of the officer"
+
+                MDTextField:
+                    id: position
+                    mode: "outlined"
+                    multiline: False
+
+                    MDTextFieldHintText:
+                        text: "Position, e.g. Chief Engineer"
+
+                OptionalLabel:
+                    text: root.error
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.errorColor
+
+                WideButton:
+                    style: "filled"
+                    disabled: root.busy
+                    on_release: root.create()
+
+                    MDButtonText:
+                        text: "Create " + root.kind_name
+                        pos_hint: {"center_x": .5, "center_y": .5}
+
+                MDLabel:
+                    text: "The report has an empty line for the signature by hand."
+                    adaptive_height: True
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onSurfaceVariantColor

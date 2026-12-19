@@ -6,7 +6,12 @@ from pathlib import Path
 import pytest
 
 from bunkercalc.core.models import MODE_DIRECT
-from bunkercalc.core.report_table import COLUMNS, make_report
+from bunkercalc.core.report_table import (
+    COLUMNS,
+    ReportDetails,
+    make_report,
+    parse_date,
+)
 from bunkercalc.data import report_export
 from bunkercalc.data.db import Database
 
@@ -56,9 +61,12 @@ def test_csv(report):
     assert first["Tank"] == "1P" and first["Ullage, cm"] == "40.0"
     assert first["Density 15 °C"] == "0.9482" and first["Mass, MT"] == "102.345"
     assert rows[start + 3][0] == "'=3P"  # not a formula
-    assert rows[-1][0] == "TOTAL (3 of 4 tanks)"
-    assert rows[-1][TITLES.index("Mass, MT")] == "131.199"
-    assert len({len(row) for row in rows[start:]}) == 1
+    end = next(i for i, row in enumerate(rows) if row and row[0].startswith("TOTAL"))
+    assert rows[end][0] == "TOTAL (3 of 4 tanks)"
+    assert rows[end][TITLES.index("Mass, MT")] == "131.199"
+    assert len({len(row) for row in rows[start : end + 1]}) == 1
+    assert not [row for row in rows if row and row[0] in ("Port", "Voyage")]
+    assert rows[-1] == ["Signature", ""]
 
 
 def test_xlsx(report):
@@ -108,4 +116,56 @@ def test_a_name_never_becomes_a_formula(name, delimiter):
     text = report_export.to_csv(make_report(name, db.overview(vessel))).decode("utf-8-sig")
     cells = [c for row in csv.reader(io.StringIO(text), delimiter=delimiter) for c in row]
     assert not [c for c in cells if c.strip().strip('"').strip()[:1] in ("=", "+", "@")]
+    db.close()
+
+
+def test_details_are_optional_and_safe(report):
+    from dataclasses import replace
+
+    details = ReportDetails(port="Одеса", voyage="=12;=1+1", officer="A. Ivanenko")
+    filled = replace(report, details=details)
+    rows = list(csv.reader(io.StringIO(report_export.to_csv(filled).decode("utf-8-sig"))))
+    assert ["Port", "Одеса"] in rows and ["Voyage", "'=12 =1+1"] in rows
+    assert ["Chief Engineer / Officer in charge", "A. Ivanenko"] in rows
+    openpyxl = pytest.importorskip("openpyxl")
+    sheet = openpyxl.load_workbook(io.BytesIO(report_export.to_xlsx(filled))).active
+    assert "Port: Одеса" in sheet["A2"].value
+    values = [cell.value for row in sheet.iter_rows() for cell in row]
+    assert "A. Ivanenko" in values and "Signature" in values
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("2026-12-31 08:15", datetime(2026, 12, 31, 8, 15)),
+        (" 2026-12-31 ", datetime(2026, 12, 31)),
+        ("31.12.2026  08:15", datetime(2026, 12, 31, 8, 15)),
+        ("31.12.2026", datetime(2026, 12, 31)),
+        ("31.02.2026", None),
+        ("tomorrow", None),
+        ("", None),
+    ],
+)
+def test_report_date(text, expected):
+    assert parse_date(text) == expected
+
+
+@pytest.mark.parametrize("tanks, pages", [(1, 1), (17, 1), (22, 1), (60, 3)])
+def test_pdf_pages(tanks, pages):
+    """A usual vessel fits on one sheet together with the signature."""
+    pytest.importorskip("fpdf")
+    kivy = pytest.importorskip("importlib.util").find_spec("kivy")
+    if kivy is None:
+        pytest.skip("Kivy with its fonts is not installed")
+    db = Database()
+    vessel = db.add_vessel("V")
+    for number in range(tanks):
+        code = "HFO" if number % 3 else "MDO"
+        db.add_tank(vessel, f"T{number}", db.fuel_by_code(code).id)
+    details = ReportDetails("P" * 80, "V" * 80, "O" * 80, "C" * 80)
+    data = report_export.to_pdf(
+        make_report("V" * 90, db.overview(vessel), details=details),
+        str(Path(kivy.origin).parent / "data" / "fonts"),
+    )
+    assert data.count(b"/Type /Page\n") == pages
     db.close()

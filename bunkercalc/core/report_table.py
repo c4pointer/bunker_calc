@@ -59,6 +59,40 @@ class ReportGroup:
     totals: Totals
 
 
+DEFAULT_POSITION = "Chief Engineer / Officer in charge"
+DATE_FORMATS = ("%Y-%m-%d %H:%M", "%Y-%m-%d", "%d.%m.%Y %H:%M", "%d.%m.%Y")
+
+
+@dataclass(frozen=True)
+class ReportDetails:
+    """What the user may add to a report; every part is optional."""
+
+    port: str = ""
+    voyage: str = ""
+    officer: str = ""
+    position: str = ""
+
+    @property
+    def signed_as(self) -> str:
+        return self.position or DEFAULT_POSITION
+
+    @property
+    def lines(self) -> list[tuple[str, str]]:
+        """The filled in parts as ``(title, value)``."""
+        pairs = (("Port", self.port), ("Voyage", self.voyage))
+        return [(title, value) for title, value in pairs if value]
+
+
+def parse_date(text: str) -> Optional[datetime]:
+    """Read a report date; ``None`` when it is not one."""
+    for style in DATE_FORMATS:
+        try:
+            return datetime.strptime(" ".join(text.split()), style)
+        except ValueError:
+            continue
+    return None
+
+
 @dataclass(frozen=True)
 class BunkerReport:
     vessel: str
@@ -66,6 +100,7 @@ class BunkerReport:
     groups: tuple[ReportGroup, ...]
     totals: Totals
     trim: str
+    details: ReportDetails = ReportDetails()
 
     @property
     def date_text(self) -> str:
@@ -117,7 +152,10 @@ def _trim_text(statuses: Sequence[TankStatus]) -> str:
 
 
 def make_report(
-    vessel: str, statuses: Sequence[TankStatus], when: Optional[datetime] = None
+    vessel: str,
+    statuses: Sequence[TankStatus],
+    when: Optional[datetime] = None,
+    details: ReportDetails = ReportDetails(),
 ) -> BunkerReport:
     """Arrange the latest reading of every tank by fuel grade."""
     by_fuel: dict[int, list[TankStatus]] = {}
@@ -135,4 +173,5 @@ def make_report(
         groups=tuple(groups),
         totals=_totals([row for group in groups for row in group.rows]),
         trim=_trim_text(statuses),
+        details=details,
     )

@@ -94,6 +94,7 @@ def main() -> None:
             ("vessels", lambda: (app.home(), app.go("vessels"))),
             ("settings", lambda: (app.home(), app.go("settings"))),
             ("report", lambda: (app.home(), app.go("report"))),
+            ("report_details", lambda: app.go("report_details", kind="pdf")),
         ]
         delay = 0.6
         for name, action in actions:
