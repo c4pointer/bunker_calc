@@ -1,5 +1,11 @@
 name: Set up Buildozer
-description: Install the Android build tool chain and restore its cache.
+description: Install the Android build tool chain, optionally with a cache.
+inputs:
+  use-cache:
+    description: >-
+      Restore and save the SDK/NDK/build tree cache. Keep it off for signed
+      builds: a cache written by another build must not end up in a release.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -26,6 +32,7 @@ runs:
         python tools/patch_buildozer.py
 
     - name: Cache the Android SDK, NDK and build tree
+      if: inputs.use-cache == 'true'
       uses: actions/cache@v4
       with:
         path: |

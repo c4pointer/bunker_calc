@@ -50,6 +50,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: ./.github/actions/setup-buildozer
+        with:
+          use-cache: "true"
 
       - name: Build
         run: buildozer android debug
