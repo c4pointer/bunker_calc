@@ -6,13 +6,16 @@ import os
 from pathlib import Path
 from typing import Optional
 
+from kivy.animation import Animation
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.graphics import Color, Rectangle
 from kivy.lang import Builder
 from kivy.logger import Logger
 from kivy.properties import NumericProperty, StringProperty
 from kivy.uix.screenmanager import SlideTransition
-from kivy.utils import platform
+from kivy.uix.widget import Widget
+from kivy.utils import get_color_from_hex, platform
 from kivymd.app import MDApp
 from kivymd.uix.screenmanager import MDScreenManager
 
@@ -45,7 +48,26 @@ SCREENS = (
     HomeScreen, TankScreen, TankEditScreen, ImportScreen, TableScreen,
     HistoryScreen, VesselsScreen, SettingsScreen, ReportScreen,
 )
+SPLASH_COLOR = "#0E1B2A"  # android.presplash_color in buildozer.spec
 BACK_KEYS = (27, 1001)  # Escape on desktop, Back on Android
+
+
+class Curtain(Widget):
+    """Plain cover in the colour of the loading screen.
+
+    It hides the half-drawn first frame and then fades, so the loading screen
+    melts into the app. Touches pass through it.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        with self.canvas:
+            Color(*get_color_from_hex(SPLASH_COLOR))
+            self._cover = Rectangle(pos=self.pos, size=self.size)
+        self.bind(pos=self._update, size=self._update)
+
+    def _update(self, *_args) -> None:
+        self._cover.pos, self._cover.size = self.pos, self.size
 
 
 class BunkerCalcApp(MDApp):
@@ -97,9 +119,17 @@ class BunkerCalcApp(MDApp):
         self.manager.get_screen("settings").check_updates_on_start()
         # Building the keypad takes a noticeable time on a phone; do it right
         # after the first frame instead of when the first tank is opened.
-        Clock.schedule_once(
-            lambda _dt: self.manager.get_screen("tank").build_keypad(), 0
-        )
+        curtain = Curtain()
+        Window.add_widget(curtain)
+        Clock.schedule_once(lambda _dt: self._finish_start(curtain), 0)
+
+    def _finish_start(self, curtain) -> None:
+        self.manager.get_screen("tank").build_keypad()
+        fade = Animation(opacity=0, duration=0.35, t="out_quad")
+        fade.bind(on_complete=lambda *_args: Window.remove_widget(curtain))
+        # Started on the next frame: the time spent on the keypad would
+        # otherwise be counted as a part of the fade.
+        Clock.schedule_once(lambda _dt: fade.start(curtain), 0)
 
     def _note_device(self) -> None:
         crashlog.note(f"BunkerCalc {self.version}")

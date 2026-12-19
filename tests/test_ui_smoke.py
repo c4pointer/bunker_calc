@@ -101,6 +101,12 @@ def test_main_flows(tmp_path):
         assert screen("tank").title == "1P"
         app.home()
 
+    def loading_cover_is_gone():
+        from bunkercalc.ui.app import Curtain
+
+        if any(isinstance(child, Curtain) for child in Window.children):
+            return RETRY
+
     def home_cards_follow_the_vessel():
         """Cards are reused, so nothing of the previous vessel may remain."""
         box = screen("home").ids.tank_list
@@ -290,6 +296,7 @@ def test_main_flows(tmp_path):
         touch_opens_a_tank,
         press_is_drawn_without_a_framebuffer,
         touched_tank_is_open,
+        loading_cover_is_gone,
         home_cards_follow_the_vessel,
         bundled_vessel,
         level_field_swaps_to_ullage,
@@ -324,4 +331,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 9
+    assert len(done) == 10

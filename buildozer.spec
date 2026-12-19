@@ -20,6 +20,8 @@ requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6
 
 icon.filename = %(source.dir)s/bunkercalc/assets/icon.png
 presplash.filename = %(source.dir)s/bunkercalc/assets/presplash.png
+# Played by Android itself while Python starts (tools/make_splash.py).
+android.presplash_lottie = bunkercalc/assets/presplash.json
 android.presplash_color = #0E1B2A
 
 orientation = portrait
@@ -45,7 +47,7 @@ android.allow_backup = True
 android.release_artifact = apk
 android.debug_artifact = apk
 # MAJOR*1000000 + MINOR*10000 + PATCH*100 + pre-release number (99 = final).
-android.numeric_version = 2000002
+android.numeric_version = 2000003
 # The in-app updater receives PackageInstaller callbacks through onNewIntent.
 android.manifest.launch_mode = singleTop
 android.logcat_filters = *:S python:D
