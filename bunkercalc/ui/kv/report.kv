@@ -29,6 +29,38 @@
                     icon: "share-variant-outline"
                     on_release: root.share()
 
+        MDBoxLayout:
+            size_hint_y: None
+            height: dp(48) if root.can_export else 0
+            opacity: 1 if root.can_export else 0
+            disabled: not root.can_export or root.busy
+            padding: dp(16), dp(4)
+            spacing: dp(8)
+
+            WideButton:
+                style: "filled"
+                on_release: root.export("pdf")
+
+                MDButtonText:
+                    text: "PDF"
+                    pos_hint: {"center_x": .5, "center_y": .5}
+
+            WideButton:
+                style: "tonal"
+                on_release: root.export("xlsx")
+
+                MDButtonText:
+                    text: "Excel"
+                    pos_hint: {"center_x": .5, "center_y": .5}
+
+            WideButton:
+                style: "tonal"
+                on_release: root.export("csv")
+
+                MDButtonText:
+                    text: "CSV"
+                    pos_hint: {"center_x": .5, "center_y": .5}
+
         MDScrollView:
             do_scroll_x: False
 

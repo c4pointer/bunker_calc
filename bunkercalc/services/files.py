@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Union
 
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
@@ -97,14 +97,16 @@ def copy_text(text: str) -> str:
     return "Copied to clipboard"
 
 
-def export_file(filename: str, text: str, work_dir: str) -> str:
-    """Save a text file where the user can reach it and offer to share it.
+def export_file(filename: str, content: Union[str, bytes], work_dir: str) -> str:
+    """Save a file where the user can reach it and offer to share it.
 
     Returns a short message describing where the file went.
     """
     os.makedirs(work_dir, exist_ok=True)
     path = os.path.join(work_dir, filename)
-    Path(path).write_text(text, encoding="utf-8")
+    Path(path).write_bytes(
+        content if isinstance(content, bytes) else content.encode("utf-8")
+    )
     if IS_ANDROID:
         from android import api_version
         from androidstorage4kivy import SharedStorage, ShareSheet

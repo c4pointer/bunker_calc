@@ -2,3 +2,4 @@
 kivy==2.3.2
 kivymd==2.0.0
 openpyxl
+fpdf2==2.9.0

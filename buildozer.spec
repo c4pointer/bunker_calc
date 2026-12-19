@@ -16,7 +16,7 @@ version.filename = %(source.dir)s/bunkercalc/__init__.py
 
 # kivymd pulls materialshapes/pycairo only for MDLoadingIndicator, which the
 # app does not use, so they are left out on purpose.
-requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,pillow,sqlite3,openssl,certifi,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl,et_xmlfile
+requirements = python3,kivy,kivymd==2.0.0,materialyoucolor==3.0.4,asynckivy==0.6.4,asyncgui==0.6.3,pillow,sqlite3,openssl,certifi,pyjnius,android,androidstorage4kivy==0.1.1,openpyxl,et_xmlfile,fpdf2==2.9.0,fonttools==4.69.1
 
 icon.filename = %(source.dir)s/bunkercalc/assets/icon.png
 presplash.filename = %(source.dir)s/bunkercalc/assets/presplash.png
@@ -47,12 +47,14 @@ android.allow_backup = True
 android.release_artifact = apk
 android.debug_artifact = apk
 # MAJOR*1000000 + MINOR*10000 + PATCH*100 + pre-release number (99 = final).
-android.numeric_version = 2000006
+android.numeric_version = 2000007
 # The in-app updater receives PackageInstaller callbacks through onNewIntent.
 android.manifest.launch_mode = singleTop
 android.logcat_filters = *:S python:D
 
 p4a.branch = v2026.05.09
+# Removes desktop Linux libraries that pip may have installed.
+p4a.hook = tools/p4a_hook.py
 
 [buildozer]
 log_level = 2

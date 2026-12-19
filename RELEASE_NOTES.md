@@ -1,9 +1,10 @@
-- Opening a tank shows its last saved level with the volume and the mass. The
-  first digit you type starts a new reading.
-- After changing the density of a measured tank, the new mass is shown at once;
-  Save keeps it.
+- Bunker report as PDF, Excel or CSV: a table with sounding, ullage,
+  temperature, density, volume, VCF and mass of every tank, totals per fuel
+  and a grand total. Made on the phone without internet. Calculated for even
+  keel unless a tank table has trim columns.
+- The report on the screen shows the grand total as well.
 
-Beta.4 and beta.5 install this version from inside the app. From older
+Beta.4 and newer install this version from inside the app. From older
 versions, download the APK from the release page and open it; all data is kept.
 
 For 64-bit ARM phones with Android 7 or newer.

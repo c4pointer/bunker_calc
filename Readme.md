@@ -25,7 +25,9 @@ packaged for Android with Buildozer.
 - **Vessels are files.** Export a vessel with all tanks and tables and import
   it on another phone. Databases of BunkerCalc 1.x (`.db`) can be imported too.
 - **Fuel grades are configurable** (HFO and MDO out of the box).
-- **Reading history** per tank and a plain-text **bunker report** to share.
+- **Reading history** per tank.
+- **Bunker report** as PDF, Excel or CSV with every tank, totals per fuel and a
+  grand total, made offline on the phone.
 - **In-app updates** from GitHub Releases. Data lives in the app's private
   storage and survives updates.
 

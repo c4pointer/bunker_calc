@@ -23,6 +23,10 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" "$ROOT/tools"
 fi
 
+# python-for-android creates this helper virtualenv again after a change of the
+# requirements. Over an existing one, whose pip was upgraded, that breaks it.
+rm -rf "$CACHE"/project/android/platform/build-*/build/venv
+
 args=(
   --rm
   -v "$ROOT":/home/user/hostcwd
@@ -46,4 +50,5 @@ if [ "$MODE" = "release" ]; then
   )
 fi
 
-exec docker run "${args[@]}" "$IMAGE" android "$MODE"
+docker run "${args[@]}" "$IMAGE" android "$MODE"
+python3 "$ROOT/tools/check_apk.py" "$(ls -t "$ROOT"/bin/*-"$MODE"*.apk | head -n 1)"

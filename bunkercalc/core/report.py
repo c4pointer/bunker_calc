@@ -72,4 +72,9 @@ def build_report(
         lines.append("")
     if not totals:
         lines.append("No tanks yet.")
+    elif len(totals) > 1:
+        lines.append(
+            f"TOTAL: {number(sum(total.mass for total in totals), 3)} MT / "
+            f"{number(sum(total.volume for total in totals), 3)} m3"
+        )
     return "\n".join(lines).rstrip() + "\n"

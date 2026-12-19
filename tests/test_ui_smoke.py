@@ -387,6 +387,9 @@ def test_main_flows(tmp_path):
         assert screen("report").title == "Bunker report"
         assert "Service" in screen("report").text
         assert "MDO:" in screen("report").text
+        for kind, magic in (("pdf", b"%PDF"), ("xlsx", b"PK"), ("csv", b"\xef\xbb\xbf")):
+            name, content = screen("report").render(kind)
+            assert name.endswith("." + kind) and content.startswith(magic)
         app.home()
         # An opted-out update check must stay off when the screen loads.
         app.db.set_setting("update_auto", "0")
