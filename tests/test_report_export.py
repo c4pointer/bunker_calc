@@ -95,3 +95,17 @@ def test_report_without_readings():
     assert empty.totals.mass == 0 and empty.totals.tanks_measured == 0
     assert b"TOTAL (0 of 1 tanks)" in report_export.to_csv(empty)
     db.close()
+
+
+@pytest.mark.parametrize("name", ["1P;=1+1", "1P\t=1+1", "1P\r\n=1+1", " =1+1", '1P";=1+1;"'])
+@pytest.mark.parametrize("delimiter", [",", ";", "\t"])
+def test_a_name_never_becomes_a_formula(name, delimiter):
+    """Whatever separator the spreadsheet of the reader uses."""
+    db = Database()
+    vessel = db.add_vessel(name)
+    fuel = db.save_fuel(name, name, 0.95, "#81C784")
+    db.add_tank(vessel, name, fuel)
+    text = report_export.to_csv(make_report(name, db.overview(vessel))).decode("utf-8-sig")
+    cells = [c for row in csv.reader(io.StringIO(text), delimiter=delimiter) for c in row]
+    assert not [c for c in cells if c.strip().strip('"').strip()[:1] in ("=", "+", "@")]
+    db.close()

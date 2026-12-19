@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 
 from ..core.report_table import COLUMNS, BunkerReport, Totals
 
@@ -17,7 +18,13 @@ AMBER = (255, 179, 0)
 
 
 def _safe(text: str) -> str:
-    """Keep spreadsheets from running a name such as "=..." as a formula."""
+    """Keep spreadsheets from running a part of a name as a formula.
+
+    Names may come from a vessel file made by someone else. Depending on the
+    region, a spreadsheet splits cells at a semicolon or a tab as well, so
+    these must not let a name start a new cell.
+    """
+    text = " ".join(re.sub(r"[;\t\r\n\x00-\x1f]", " ", text).split())
     return "'" + text if text[:1] in ("=", "+", "-", "@") else text
 
 
@@ -33,7 +40,7 @@ def _cell(value, decimals):
 
 def to_csv(report: BunkerReport) -> bytes:
     out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\r\n")
+    writer = csv.writer(out, lineterminator="\r\n", quoting=csv.QUOTE_ALL)
     writer.writerow(["Bunker report", _safe(report.vessel)])
     writer.writerow(["Date", report.date_text])
     writer.writerow(["Trim", report.trim])
@@ -48,7 +55,7 @@ def to_csv(report: BunkerReport) -> bytes:
     def total(label: str, totals: Totals) -> None:
         writer.writerow(
             [
-                label if name == "tank"
+                _safe(label) if name == "tank"
                 else text(getattr(totals, name, None), decimals)
                 for _, name, decimals in COLUMNS
             ]
