@@ -24,11 +24,13 @@ from .. import __version__
 from ..data import vessel_io
 from ..data.db import Database
 from ..services import crashlog, splash
+from ..services.updater import UPDATE_FILE
 from .compat import patch_kivymd_ripple
 
 patch_kivymd_ripple()  # must run before any KivyMD card is created
 
 from . import widgets  # noqa: E402,F401  (registers widget classes for kv)
+from .dialogs import snack  # noqa: E402
 from .screens.history import HistoryScreen  # noqa: E402
 from .screens.home import HomeScreen  # noqa: E402
 from .screens.import_preview import ImportScreen  # noqa: E402
@@ -82,6 +84,7 @@ class BunkerCalcApp(MDApp):
         super().__init__(**kwargs)
         self._db_path = db_path
         self._history: list[str] = []
+        self.updated = False
         self.db: Database = None  # type: ignore[assignment]
         self.manager: MDScreenManager = None  # type: ignore[assignment]
 
@@ -93,7 +96,8 @@ class BunkerCalcApp(MDApp):
         self.icon = str(ASSETS_DIR / "icon.png")
         path = self._db_path or os.path.join(self.user_data_dir, "bunkercalc.db")
         self.db = Database(path)
-        vessel_io.seed_defaults(self.db)
+        first_start = vessel_io.seed_defaults(self.db) > 0
+        self.updated = self._finish_update(first_start)
 
         self.theme_cls.theme_style = self.db.get_setting("theme", "Dark")
         self.theme_cls.primary_palette = "Steelblue"
@@ -135,7 +139,7 @@ class BunkerCalcApp(MDApp):
         curtain = Curtain()
         Window.add_widget(curtain)
         fade = Animation(opacity=0, duration=0.35, t="out_quad")
-        fade.bind(on_complete=lambda *_args: Window.remove_widget(curtain))
+        fade.bind(on_complete=lambda *_args: self._started(curtain))
         flips = []
 
         def count(*_args) -> None:
@@ -148,6 +152,23 @@ class BunkerCalcApp(MDApp):
             Clock.schedule_once(lambda _dt: fade.start(curtain), 0)
 
         Window.bind(on_flip=count)
+
+    def _finish_update(self, first_start: bool) -> bool:
+        """Clean up after an update; returns whether this start follows one."""
+        known = self.db.get_setting("version")
+        self.db.set_setting("version", self.version)
+        if first_start or known == self.version:
+            return False
+        try:  # the downloaded package is of no use any more
+            os.remove(os.path.join(self.cache_dir, UPDATE_FILE))
+        except OSError:
+            pass
+        return True
+
+    def _started(self, curtain) -> None:
+        Window.remove_widget(curtain)
+        if self.updated:
+            snack(f"Updated to {self.version}")
 
     def _note_device(self) -> None:
         crashlog.note(f"BunkerCalc {self.version}")

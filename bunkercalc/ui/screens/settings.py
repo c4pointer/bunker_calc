@@ -186,7 +186,7 @@ class SettingsScreen(BaseScreen):
             self.app.go(self.name)  # the progress is shown on this screen
         self.busy = True
         self.update_status = "Downloading..."
-        target = os.path.join(self.app.cache_dir, "update.apk")
+        target = os.path.join(self.app.cache_dir, updater.UPDATE_FILE)
 
         def progress(done: int, total: int) -> None:
             if total:

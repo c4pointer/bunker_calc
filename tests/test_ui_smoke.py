@@ -148,6 +148,19 @@ def test_main_flows(tmp_path):
         assert (reading.level, reading.temperature) == (50.0, 40.0)
         assert app.manager.current == "home"
 
+    def update_is_noticed_once():
+        package = os.path.join(app.cache_dir, "update.apk")
+        kept = open(package, "rb").read() if os.path.exists(package) else None
+        assert app.updated is False  # a fresh install is not an update
+        for known, updated in ((app.version, False), ("2.0.0-beta.1", True)):
+            app.db.set_setting("version", known)
+            open(package, "wb").close()
+            assert app._finish_update(first_start=False) is updated
+            assert os.path.exists(package) is not updated
+        assert app._finish_update(first_start=False) is False  # said only once
+        if kept is not None:
+            open(package, "wb").write(kept)
+
     def density_belongs_to_the_tank():
         """It can be set without a level, and no reading is made of it."""
         tanks = {t.name: t for t in app.db.tanks(app.vessel_id)}
@@ -344,6 +357,7 @@ def test_main_flows(tmp_path):
         loading_cover_is_gone,
         home_cards_follow_the_vessel,
         bundled_vessel,
+        update_is_noticed_once,
         density_belongs_to_the_tank,
         level_field_swaps_to_ullage,
         bad_input_is_reported,
@@ -377,4 +391,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 11
+    assert len(done) == 12

@@ -17,6 +17,7 @@ REPOSITORY = "c4pointer/bunker_calc"
 API_URL = "https://api.github.com/repos/{repo}/releases?per_page=20"
 USER_AGENT = "BunkerCalc-updater"
 TIMEOUT = 20
+UPDATE_FILE = "update.apk"  # the downloaded package in the cache folder
 FINAL = 99  # pre-release slot used for final releases, see version_code()
 
 _VERSION = re.compile(
