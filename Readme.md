@@ -92,7 +92,7 @@ throw-away key.
 To build locally you only need Docker:
 
 ```
-tools/build_apk.sh debug                          # arm64-v8a + armeabi-v7a
+tools/build_apk.sh debug                          # arm64-v8a, for phones
 APP_ANDROID_ARCHS=x86_64 tools/build_apk.sh debug # for the emulator
 ```
 

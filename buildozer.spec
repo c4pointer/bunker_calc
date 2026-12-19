@@ -36,7 +36,10 @@ android.minapi = 24
 android.ndk_api = 24
 android.ndk = 28c
 android.accept_sdk_license = True
-android.archs = arm64-v8a, armeabi-v7a
+# One ABI only: with several, python-for-android v2026.05.09 re-creates its
+# helper virtualenv over an upgraded pip and breaks it. arm64-v8a covers every
+# phone made since about 2017.
+android.archs = arm64-v8a
 android.enable_androidx = True
 android.allow_backup = True
 android.release_artifact = apk
