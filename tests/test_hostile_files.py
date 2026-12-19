@@ -259,8 +259,9 @@ def test_many_trims_take_no_time():
     assert time.monotonic() - start < 5
 
 
+@pytest.mark.parametrize("index", ["xl/workbook.xml", "xl/elsewhere.xml"])
 @pytest.mark.parametrize("copies, reason", [(50, "several times"), (500, "more than")])
-def test_sheets_sharing_one_part_are_refused(copies, reason):
+def test_sheets_sharing_one_part_are_refused(copies, reason, index):
     """A small file can list the same big sheet again and again."""
     openpyxl = pytest.importorskip("openpyxl")
     import re
@@ -283,6 +284,11 @@ def test_sheets_sharing_one_part_are_refused(copies, reason):
                     for i in range(copies)
                 )
                 data = data.replace(sheet, sheet + more)
+            # The list of sheets may have any name; the manifest tells which.
+            data = data.replace(b"/xl/workbook.xml", b"/" + index.encode())
+            name = name.replace("xl/workbook.xml", index).replace(
+                "xl/_rels/workbook.xml.rels", "xl/_rels/" + index[3:] + ".rels"
+            )
             new.writestr(name, data)
     start = time.monotonic()
     with pytest.raises(TableImportError, match=reason):
@@ -302,6 +308,28 @@ def test_several_ordinary_sheets_are_fine():
     out = io.BytesIO()
     book.save(out)
     assert len(parse_bytes(out.getvalue(), "book.xlsx").rows) == 3
+
+
+def test_oversized_index_is_refused():
+    openpyxl = pytest.importorskip("openpyxl")
+    plain, big = io.BytesIO(), io.BytesIO()
+    openpyxl.Workbook().save(plain)
+    with zipfile.ZipFile(plain) as old, zipfile.ZipFile(big, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            padding = b"<sheet " * 300_000 if name == "xl/workbook.xml" else b""
+            new.writestr(name, old.read(name) + padding)
+    start = time.monotonic()
+    with pytest.raises(TableImportError, match="too large"):
+        parse_bytes(big.getvalue(), "i.xlsx")
+    assert time.monotonic() - start < 1
+
+
+def test_old_database_rows_may_have_any_order(tmp_path):
+    script = TANK.format(extra="") + (
+        'INSERT INTO "1P" VALUES (20, 9, 0.95), (0, 1, 0.95), (10, 5, 0.95);'
+    )
+    data = vessel_io.read_legacy_db(legacy(tmp_path / "o.db", script), "V")
+    assert data["tanks"][0]["table"][0]["levels"] == [0, 10, 20]
 
 
 def test_long_cells_cost_nothing():

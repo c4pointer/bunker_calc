@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import itertools
 import re
 import zipfile
 from dataclasses import dataclass, field
@@ -57,6 +58,7 @@ DECIMAL, THOUSANDS = "decimal", "thousands"
 MAX_BYTES = 8_000_000
 MAX_UNZIPPED = 25_000_000
 MAX_CELLS = 600_000  # in all sheets together
+MAX_INDEX = 1_000_000  # bytes of the parts that only list other parts
 MAX_ROWS = 20_000
 MAX_COLUMNS = 64
 MAX_SHEETS = 60
@@ -187,54 +189,74 @@ def _split_text(text: str) -> list[list[Cell]]:
     return best
 
 
-def _check_sheets(archive: zipfile.ZipFile) -> None:
-    """Refuse a workbook that lists too many sheets or one sheet repeatedly.
+def _open_workbook(data: bytes):
+    """Open a workbook, refusing one whose list of sheets is a trap.
 
-    Opening a workbook already reads a part of every listed sheet, so this is
-    looked up in the archive beforehand.
+    The check sits between two steps of openpyxl, so it sees exactly the
+    sheets that openpyxl is about to read.
     """
-    try:
-        listed = archive.read("xl/workbook.xml")
-        links = archive.read("xl/_rels/workbook.xml.rels")
-    except KeyError as exc:
-        raise TableImportError("The file is not a usual Excel workbook") from exc
-    sheets = re.findall(rb"<(?:\w+:)?sheet\s[^>]*>", listed)
-    if len(sheets) > MAX_SHEETS:
-        raise TableImportError(f"The workbook has more than {MAX_SHEETS} sheets")
-    targets = re.findall(rb"""\bTarget\s*=\s*["']([^"']*)["']""", links)
-    names = re.findall(rb"""\b\w+:id\s*=\s*["']([^"']*)["']""", b" ".join(sheets))
-    if len(set(targets)) != len(targets) or len(set(names)) != len(names):
-        raise TableImportError("The workbook lists the same sheet several times")
+    from openpyxl.packaging.relationship import get_rels_path
+    from openpyxl.reader.excel import ExcelReader, _find_workbook_part
+
+    class CheckedReader(ExcelReader):
+        def _limit(self, *names: str) -> None:
+            for name in names:
+                if (
+                    name in self.valid_files
+                    and self.archive.getinfo(name).file_size > MAX_INDEX
+                ):
+                    raise TableImportError("The workbook is too large")
+
+        def read_manifest(self):
+            self._limit("[Content_Types].xml")
+            super().read_manifest()
+
+        def read_workbook(self):
+            part = _find_workbook_part(self.package).PartName[1:]
+            self._limit(part, get_rels_path(part))
+            super().read_workbook()
+
+        def read_worksheets(self):
+            targets = [
+                rel.target
+                for _, rel in itertools.islice(self.parser.find_sheets(), MAX_SHEETS + 1)
+            ]
+            if len(targets) > MAX_SHEETS:
+                raise TableImportError(f"The workbook has more than {MAX_SHEETS} sheets")
+            if len(set(targets)) != len(targets):
+                raise TableImportError("The workbook lists the same sheet several times")
+            super().read_worksheets()
+
+    reader = CheckedReader(
+        io.BytesIO(data), read_only=True, data_only=True, keep_links=False
+    )
+    reader.read()
+    return reader.wb
 
 
 def _read_xlsx(data: bytes) -> list[list[Cell]]:
     try:
-        from openpyxl import load_workbook
+        import openpyxl  # noqa: F401
     except ImportError as exc:  # pragma: no cover - depends on the build
         raise TableImportError("XLSX files are not supported in this build") from exc
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             if sum(item.file_size for item in archive.infolist()) > MAX_UNZIPPED:
                 raise TableImportError("The workbook is too large")
-            _check_sheets(archive)
     except zipfile.BadZipFile as exc:
         raise TableImportError("The workbook is damaged") from exc
     try:
-        book = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        book = _open_workbook(data)
     except Exception as exc:
+        for reason in (exc, exc.__cause__):  # openpyxl wraps what it raises
+            if isinstance(reason, TableImportError):
+                raise reason from None
         raise TableImportError(f"Cannot open the workbook: {exc}") from exc
     best: list[list[Cell]] = []
     best_score = 0
-    parts: set[str] = set()
     cells = 0
     try:
-        for sheet in book.worksheets[:MAX_SHEETS]:
-            # Many sheets may point to the same part of the file; reading it
-            # once keeps the work within the size that was checked above.
-            part = str(getattr(sheet, "_worksheet_path", sheet.title))
-            if part in parts:
-                continue
-            parts.add(part)
+        for sheet in book.worksheets:
             grid: list[list[Cell]] = []
             for row in sheet.iter_rows(
                 values_only=True, max_col=MAX_COLUMNS, max_row=MAX_ROWS

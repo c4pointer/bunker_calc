@@ -321,15 +321,15 @@ def read_legacy_db(path: str, name: str, skip: tuple[str, ...] = ()) -> dict[str
                 raise VesselFileError(f"The database has more than {MAX_TANKS} tanks")
             wanted = [c for c in LEGACY_COLUMNS if c in columns]
             rows = []
-            # Row by row, so that nothing but numbers is ever collected.
-            for row in conn.execute(
-                f"SELECT {', '.join(wanted)} FROM {quoted} ORDER BY sound_id"
-            ):
+            # Row by row and unsorted: SQLite would collect everything for the
+            # sorting before the first value could be checked.
+            for row in conn.execute(f"SELECT {', '.join(wanted)} FROM {quoted}"):
                 if not all(v is None or isinstance(v, (int, float)) for v in row):
                     raise VesselFileError(f"{tank_name}: the table holds no numbers")
                 if len(rows) >= MAX_TABLE_ROWS:
                     raise VesselFileError(f"{tank_name}: the table is too long")
                 rows.append(row)
+            rows.sort(key=lambda row: (row["sound_id"] is not None, row["sound_id"] or 0))
             if not rows:
                 continue
             first = rows[0]
