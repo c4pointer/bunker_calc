@@ -51,7 +51,7 @@ android.allow_backup = False
 android.release_artifact = apk
 android.debug_artifact = apk
 # MAJOR*1000000 + MINOR*10000 + PATCH*100 + pre-release number (99 = final).
-android.numeric_version = 2000008
+android.numeric_version = 2000099
 # The in-app updater receives PackageInstaller callbacks through onNewIntent.
 android.manifest.launch_mode = singleTop
 android.logcat_filters = *:S python:D

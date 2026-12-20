@@ -10,6 +10,13 @@ packaged for Android with Buildozer.
 
 ![Screens](docs/screenshots/overview.png)
 
+## Install
+
+Download the APK from the
+[latest release](https://github.com/c4pointer/bunker_calc/releases/latest) and
+open it on a 64-bit ARM phone with Android 7 or newer. Later versions are
+installed from inside the app: Settings, *Check for updates*.
+
 ## What it does
 
 - **Sounding tables with interpolation.** Levels do not have to be whole
