@@ -24,3 +24,6 @@ export/
 .DS_Store
 Thumbs.db
 .env
+
+# Linux package
+dist/

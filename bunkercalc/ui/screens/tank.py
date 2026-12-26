@@ -26,6 +26,11 @@ KEYS = (
     ("sign", "±", ""), ("0", "0", ""), (".", ".", ""), ("save", "Save", ""),
 )
 MAX_LENGTH = 8
+KEY_CODES = {  # physical keys that do not type a character
+    8: "back", 127: "clear", 9: "next", 13: "save", 271: "save",
+    266: ".", 269: "sign", **{256 + digit: str(digit) for digit in range(10)},
+}
+CHARACTERS = {".": ".", ",": ".", "-": "sign", **{digit: digit for digit in "0123456789"}}
 KIND_LABELS = {LEVEL_SOUNDING: "Sounding", LEVEL_ULLAGE: "Ullage"}
 
 
@@ -254,6 +259,24 @@ class TankScreen(BaseScreen):
             self._fresh.add("level")
         self.db.set_tank_input(self.tank.id, self.input_kind)
         self.recalculate()
+
+    def key_pressed(self, key: int, codepoint: Optional[str], modifiers) -> bool:
+        if {"ctrl", "alt", "meta"} & set(modifiers or ()):
+            return False
+        # The number pad has codes of its own; its characters are not reliable.
+        name = KEY_CODES.get(key) or CHARACTERS.get(codepoint or "")
+        if name is None or not self.fields or self.app.manager.transition.is_active:
+            return False
+        if name == "next" and "shift" in (modifiers or ()):
+            index = self.order.index(self.active)
+            self.activate(self.order[index - 1])
+            return True
+        if name == "sign" and self.active in self._fresh:
+            if self.active not in ("temp", "trim"):
+                return True
+            self.fields[self.active].text = ""  # "-5" typed over an old value
+        self.press(name)
+        return True
 
     def press(self, key: str) -> None:
         if key == "save":

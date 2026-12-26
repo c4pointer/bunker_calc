@@ -19,7 +19,7 @@
 
 <TimeChart>:
     size_hint_y: None
-    height: dp(180)
+    height: dp(260) if app.wide else dp(180)
     ink: app.theme_cls.onSurfaceVariantColor
     grid: app.theme_cls.outlineVariantColor
     background: app.theme_cls.surfaceContainerLowColor
@@ -119,37 +119,46 @@
                             id: rate
                             caption: "MT per day"
 
-                ChartCard:
-                    id: board_card
-                    size_hint_y: None
-                    height: self.minimum_height if root.has_points else 0
-                    opacity: 1 if root.has_points else 0
+                MDBoxLayout:
+                    orientation: "horizontal" if app.wide else "vertical"
+                    adaptive_height: True
+                    spacing: dp(12)
 
-                    SectionTitle:
-                        text: root.board_title
+                    ChartCard:
+                        id: board_card
+                        size_hint_y: None
+                        pos_hint: {"top": 1} if app.wide else {}
+                        height: self.minimum_height if root.has_points else 0
+                        opacity: 1 if root.has_points else 0
 
-                    ChartDetail:
-                        text: board.detail if board.detail else root.hint
+                        SectionTitle:
+                            text: root.board_title
 
-                    TimeChart:
-                        id: board
-                        color: root.grade_color
+                        ChartDetail:
+                            text: board.detail if board.detail else root.hint
 
-                ChartCard:
-                    size_hint_y: None
-                    height: self.minimum_height if root.has_intervals else 0
-                    opacity: 1 if root.has_intervals else 0
+                        TimeChart:
+                            id: board
+                            color: root.grade_color
 
-                    SectionTitle:
-                        text: "Consumption, MT per day"
+                    ChartCard:
+                        size_hint_y: None
+                        size_hint_x: 1 if root.has_intervals or not app.wide else None
+                        width: self.width if self.size_hint_x else 0
+                        pos_hint: {"top": 1} if app.wide else {}
+                        height: self.minimum_height if root.has_intervals else 0
+                        opacity: 1 if root.has_intervals else 0
 
-                    ChartDetail:
-                        text: usage.detail if usage.detail else root.hint
+                        SectionTitle:
+                            text: "Consumption, MT per day"
 
-                    TimeChart:
-                        id: usage
-                        kind: "bars"
-                        color: root.grade_color
+                        ChartDetail:
+                            text: usage.detail if usage.detail else root.hint
+
+                        TimeChart:
+                            id: usage
+                            kind: "bars"
+                            color: root.grade_color
 
                 OptionalLabel:
                     text: root.note_text

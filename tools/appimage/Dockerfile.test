@@ -1,0 +1,9 @@
+# A bare system: a display and a graphics driver, but no Python.
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+RUN apt-get update -qq \
+ && apt-get install -qq --yes --no-install-recommends \
+      libegl1 libgl1 libgl1-mesa-dri libgles2 sqlite3 xvfb xauth \
+ && rm -rf /var/lib/apt/lists/*
+COPY start_test.sh /start_test.sh
+USER nobody
+CMD ["bash", "/start_test.sh"]

@@ -41,6 +41,30 @@ jobs:
           python -m pip install --quiet --no-deps kivymd==2.0.0
           BUNKERCALC_UI_TESTS=1 xvfb-run --auto-servernum python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py tests/test_chart.py
 
+  # Also part of a release. Like the APK it is built without any secrets.
+  linux:
+    name: Linux AppImage
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: tools/build_appimage.sh
+
+      - name: Start it in a system without Python
+        run: tools/build_appimage.sh test
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-appimage
+          path: |
+            dist/*.AppImage
+            dist/*.sha256
+          if-no-files-found: error
+
   # Branches and pull requests: an unsigned-for-release debug build. This job
   # never sees the signing key and cannot write to the repository.
   android-debug:
@@ -117,7 +141,7 @@ jobs:
   release-sign:
     name: Sign and publish
     if: github.ref_type == 'tag'
-    needs: release-build
+    needs: [release-build, linux]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -126,6 +150,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: unsigned-release
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-appimage
 
       - name: Sign
         env:
@@ -167,7 +195,10 @@ jobs:
         run: |
           flags=""
           case "${GITHUB_REF_NAME}" in *-*) flags="--prerelease" ;; esac
+          linux="bunkercalc-${GITHUB_REF_NAME#v}-x86_64.AppImage"
+          sha256sum --check "$linux.sha256"
           gh release create "${GITHUB_REF_NAME}" "bunkercalc-${GITHUB_REF_NAME#v}.apk" \
+            "$linux" "$linux.sha256" \
             --repo "$GITHUB_REPOSITORY" \
             --title "BunkerCalc ${GITHUB_REF_NAME#v}" \
             --notes-file RELEASE_NOTES.md $flags

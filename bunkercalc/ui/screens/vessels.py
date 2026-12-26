@@ -86,7 +86,7 @@ class VesselsScreen(BaseScreen):
         name = re.sub(r"[^\w.-]+", "_", vessel.name).strip("_") + ".bunkercalc.json"
         try:
             text = vessel_io.dumps(vessel_io.export_vessel(self.db, vessel_id))
-            snack(files.export_file(name, text, self.app.export_dir))
+            files.export_file(name, text, self.app.export_dir, snack)
         except Exception as exc:
             snack(f"Export failed: {exc}")
 

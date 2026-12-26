@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional, Sequence
 
+from kivy.core.window import Window
 from kivy.metrics import dp
 from kivy.uix.widget import Widget
 from kivy.utils import escape_markup
@@ -16,6 +17,7 @@ from kivymd.uix.dialog import (
     MDDialogHeadlineText,
     MDDialogSupportingText,
 )
+from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
 from kivymd.uix.textfield import MDTextField, MDTextFieldHintText
 
@@ -33,6 +35,15 @@ def parse_float(text: str) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return value if value == value and abs(value) != float("inf") else None
+
+
+def top_dialog() -> Optional[Widget]:
+    """The dialog or menu in front of the screens, if there is one."""
+    return next(
+        (child for child in Window.children
+         if isinstance(child, (MDDialog, MDDropdownMenu))),
+        None,
+    )
 
 
 def snack(text: str) -> None:

@@ -1,0 +1,11 @@
+# Packages of the Linux AppImage. After a change run tools/appimage/lock.sh.
+kivy==2.3.2
+kivymd==2.0.0
+materialyoucolor==3.0.4
+asynckivy==0.6.4
+asyncgui==0.6.3
+openpyxl==3.1.5
+fpdf2==2.9.0
+fonttools==4.69.1
+certifi==2026.11.20
+pyinstaller==6.22.3

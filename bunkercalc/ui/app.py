@@ -13,7 +13,8 @@ from kivy.core.window import Window
 from kivy.graphics import Color, Rectangle
 from kivy.lang import Builder
 from kivy.logger import Logger
-from kivy.properties import NumericProperty, StringProperty
+from kivy.metrics import dp
+from kivy.properties import BooleanProperty, NumericProperty, StringProperty
 from kivy.uix.screenmanager import SlideTransition
 from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex, platform
@@ -23,14 +24,14 @@ from kivymd.uix.screenmanager import MDScreenManager
 from .. import __version__
 from ..data import vessel_io
 from ..data.db import Database
-from ..services import crashlog, splash
+from ..services import crashlog, desktop, splash
 from ..services.updater import UPDATE_FILE
 from .compat import patch_kivymd_ripple
 
 patch_kivymd_ripple()  # must run before any KivyMD card is created
 
 from . import widgets  # noqa: E402,F401  (registers widget classes for kv)
-from .dialogs import message, snack  # noqa: E402
+from .dialogs import message, snack, top_dialog  # noqa: E402
 from .screens.history import HistoryScreen  # noqa: E402
 from .screens.home import HomeScreen  # noqa: E402
 from .screens.import_preview import ImportScreen  # noqa: E402
@@ -58,6 +59,8 @@ SPLASH_COLOR = "#0E1B2A"  # android.presplash_color in buildozer.spec
 FRAMES_UNDER_SPLASH = 2
 STARTS_SETTING = "unfinished_starts"
 MAX_FAILED_STARTS = 2
+WIDE = 900  # dp, from this width on the desktop layout is used
+PAGE = 720  # dp, forms and lists do not get wider
 BACK_KEYS = (27, 1001)  # Escape on desktop, Back on Android
 
 
@@ -84,6 +87,7 @@ class BunkerCalcApp(MDApp):
     version = StringProperty(__version__)
     vessel_id = NumericProperty(0)
     vessel_name = StringProperty("")
+    wide = BooleanProperty(False)
 
     def __init__(self, db_path: Optional[str] = None, **kwargs):
         super().__init__(**kwargs)
@@ -105,6 +109,8 @@ class BunkerCalcApp(MDApp):
         first_start = vessel_io.seed_defaults(self.db) > 0
         self.updated = self._finish_update(first_start)
 
+        Window.bind(width=self._note_width)
+        self._note_width()
         self.theme_cls.theme_style = self.db.get_setting("theme", "Dark")
         self.theme_cls.primary_palette = "Steelblue"
         Window.softinput_mode = "below_target"
@@ -214,8 +220,19 @@ class BunkerCalcApp(MDApp):
         return True
 
     def on_stop(self) -> None:
+        if platform != "android" and self._db_path is None:
+            desktop.save_window_size(*Window.size)
         if self.db is not None:
             self.db.close()
+
+    # -- layout ------------------------------------------------------------
+
+    def _note_width(self, *_args) -> None:
+        self.wide = Window.width >= dp(WIDE)
+
+    def gutter(self, width: float, least: float) -> float:
+        """Side padding that keeps a page readable in a wide window."""
+        return max(least, (width - dp(PAGE)) / 2 + least)
 
     # -- navigation --------------------------------------------------------
 
@@ -251,11 +268,18 @@ class BunkerCalcApp(MDApp):
         else:
             self.manager.current_screen.refresh()
 
-    def _on_keyboard(self, _window, key, *_args) -> bool:
-        if key in BACK_KEYS:
-            # Returning False at the home screen lets Android close the app.
-            return self.back()
-        return False
+    def _on_keyboard(self, _window, key, _scancode=None, codepoint=None,
+                     modifiers=(), *_args) -> bool:
+        dialog = top_dialog()
+        if dialog is not None:
+            if key in BACK_KEYS:
+                dialog.dismiss()
+                return True
+            return False
+        if key not in BACK_KEYS:
+            return self.manager.current_screen.key_pressed(key, codepoint, modifiers)
+        # Returning False at the home screen lets Android close the app.
+        return self.back()
 
     # -- shared actions ----------------------------------------------------
 

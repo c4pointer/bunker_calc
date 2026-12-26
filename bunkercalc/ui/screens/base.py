@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from kivymd.app import MDApp
 from kivymd.uix.screen import MDScreen
 
@@ -25,6 +27,10 @@ class BaseScreen(MDScreen):
 
     def commit(self) -> None:
         """Store edits that need no confirmation; called before leaving."""
+
+    def key_pressed(self, key: int, codepoint: Optional[str], modifiers) -> bool:
+        """React to a physical keyboard; returns whether the key was used."""
+        return False
 
     def on_pre_enter(self, *_args) -> None:
         self.refresh()

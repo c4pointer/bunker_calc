@@ -36,16 +36,21 @@
         MDScrollView:
             do_scroll_x: False
 
+            # In a wide window the totals stand beside the tanks, not above.
             MDBoxLayout:
-                orientation: "vertical"
+                orientation: "horizontal" if app.wide else "vertical"
                 adaptive_height: True
                 padding: dp(12), dp(4), dp(12), dp(28)
-                spacing: dp(10)
+                spacing: dp(20) if app.wide else dp(10)
 
                 MDCard:
                     style: "filled"
                     orientation: "vertical"
                     size_hint_y: None
+                    size_hint_x: None if app.wide else 1
+                    # Depends on app.wide to be set again after the layout changed it.
+                    width: dp(360) if app.wide else self.width
+                    pos_hint: {"top": 1} if app.wide else {}
                     height: max(dp(1), self.minimum_height) if root.has_tanks else dp(1)
                     opacity: 1 if root.has_tanks else 0
                     padding: dp(16), dp(14)
@@ -69,33 +74,39 @@
                         spacing: dp(12)
 
                 MDBoxLayout:
-                    adaptive_height: True
-                    padding: dp(4), 0, 0, 0
-
-                    SectionTitle:
-                        text: root.list_title
-                        pos_hint: {"center_y": .5}
-
-                    MDButton:
-                        style: "text"
-                        pos_hint: {"center_y": .5}
-                        on_release: root.open_add_menu(self)
-
-                        MDButtonIcon:
-                            icon: "plus"
-
-                        MDButtonText:
-                            text: "Add"
-
-                OptionalLabel:
-                    text: root.empty_text
-                    halign: "center"
-                    padding: 0, dp(32)
-                    theme_text_color: "Custom"
-                    text_color: app.theme_cls.onSurfaceVariantColor
-
-                MDBoxLayout:
-                    id: tank_list
                     orientation: "vertical"
                     adaptive_height: True
-                    spacing: dp(8)
+                    pos_hint: {"top": 1} if app.wide else {}
+                    spacing: dp(10)
+
+                    MDBoxLayout:
+                        adaptive_height: True
+                        padding: dp(4), 0, 0, 0
+
+                        SectionTitle:
+                            text: root.list_title
+                            pos_hint: {"center_y": .5}
+
+                        MDButton:
+                            style: "text"
+                            pos_hint: {"center_y": .5}
+                            on_release: root.open_add_menu(self)
+
+                            MDButtonIcon:
+                                icon: "plus"
+
+                            MDButtonText:
+                                text: "Add"
+
+                    OptionalLabel:
+                        text: root.empty_text
+                        halign: "center"
+                        padding: 0, dp(32)
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onSurfaceVariantColor
+
+                    MDGridLayout:
+                        id: tank_list
+                        cols: max(1, int(self.width // dp(330))) if app.wide else 1
+                        adaptive_height: True
+                        spacing: dp(8)
