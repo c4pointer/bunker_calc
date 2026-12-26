@@ -1,0 +1,178 @@
+#:import dp kivy.metrics.dp
+#:import sp kivy.metrics.sp
+
+<ChartCard@MDBoxLayout>:
+    orientation: "vertical"
+    adaptive_height: True
+    padding: dp(14)
+    spacing: dp(6)
+    radius: [dp(16)]
+    theme_bg_color: "Custom"
+    md_bg_color: app.theme_cls.surfaceContainerLowColor
+
+<ChartDetail@MDLabel>:
+    adaptive_height: True
+    font_style: "Body"
+    role: "small"
+    theme_text_color: "Custom"
+    text_color: app.theme_cls.onSurfaceVariantColor
+
+<TimeChart>:
+    size_hint_y: None
+    height: dp(180)
+    ink: app.theme_cls.onSurfaceVariantColor
+    grid: app.theme_cls.outlineVariantColor
+    background: app.theme_cls.surfaceContainerLowColor
+
+<TrendsScreen>:
+    name: "trends"
+    md_bg_color: app.theme_cls.surfaceColor
+
+    MDBoxLayout:
+        orientation: "vertical"
+
+        MDTopAppBar:
+            type: "small"
+
+            MDTopAppBarLeadingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "arrow-left"
+                    on_release: app.back()
+
+            MDTopAppBarTitle:
+                text: "Trends"
+
+        MDScrollView:
+            id: scroll
+            do_scroll_x: False
+
+            MDBoxLayout:
+                orientation: "vertical"
+                adaptive_height: True
+                padding: dp(16), dp(8), dp(16), dp(28)
+                spacing: dp(12)
+
+                MDCard:
+                    id: grade_card
+                    style: "outlined"
+                    size_hint_y: None
+                    height: dp(52)
+                    padding: dp(14), 0
+                    spacing: dp(12)
+                    opacity: 1 if root.has_grades else 0
+                    disabled: not root.has_grades
+                    on_release: root.choose_grade(self)
+
+                    MDIcon:
+                        icon: "circle"
+                        theme_icon_color: "Custom"
+                        icon_color: root.grade_color
+                        pos_hint: {"center_y": .5}
+
+                    MDLabel:
+                        text: root.grade_text
+                        shorten: True
+                        shorten_from: "right"
+                        pos_hint: {"center_y": .5}
+
+                    MDIcon:
+                        icon: "menu-down"
+                        pos_hint: {"center_y": .5}
+
+                ChoiceRow:
+                    id: period
+                    opacity: 1 if root.has_grades else 0
+                    disabled: not root.has_grades
+                    on_value: root.set_period(self.value)
+
+                OptionalLabel:
+                    text: root.empty_text
+                    halign: "center"
+                    padding: 0, dp(16)
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onSurfaceVariantColor
+
+                MDBoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.has_intervals else 0
+                    opacity: 1 if root.has_intervals else 0
+                    spacing: dp(10)
+
+                    ChartDetail:
+                        text: root.range_text
+
+                    MDBoxLayout:
+                        adaptive_height: True
+                        spacing: dp(8)
+
+                        StatTile:
+                            id: consumed
+                            caption: "Consumed, MT"
+
+                        StatTile:
+                            id: received
+                            caption: "Received, MT"
+
+                        StatTile:
+                            id: rate
+                            caption: "MT per day"
+
+                ChartCard:
+                    id: board_card
+                    size_hint_y: None
+                    height: self.minimum_height if root.has_points else 0
+                    opacity: 1 if root.has_points else 0
+
+                    SectionTitle:
+                        text: root.board_title
+
+                    ChartDetail:
+                        text: board.detail if board.detail else root.hint
+
+                    TimeChart:
+                        id: board
+                        color: root.grade_color
+
+                ChartCard:
+                    size_hint_y: None
+                    height: self.minimum_height if root.has_intervals else 0
+                    opacity: 1 if root.has_intervals else 0
+
+                    SectionTitle:
+                        text: "Consumption, MT per day"
+
+                    ChartDetail:
+                        text: usage.detail if usage.detail else root.hint
+
+                    TimeChart:
+                        id: usage
+                        kind: "bars"
+                        color: root.grade_color
+
+                OptionalLabel:
+                    text: root.note_text
+                    font_style: "Body"
+                    role: "small"
+                    theme_text_color: "Custom"
+                    text_color: app.theme_cls.onSurfaceVariantColor
+
+                MDBoxLayout:
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: self.minimum_height if root.has_intervals else 0
+                    opacity: 1 if root.has_intervals else 0
+                    disabled: not root.has_intervals
+                    spacing: dp(4)
+
+                    SectionTitle:
+                        text: "Where the fuel left from"
+
+                    ChartDetail:
+                        text: "Transfers included. Tap a tank to see it in the chart."
+
+                    MDBoxLayout:
+                        id: flows
+                        orientation: "vertical"
+                        adaptive_height: True

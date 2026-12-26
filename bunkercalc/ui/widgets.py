@@ -20,6 +20,22 @@ from kivymd.uix.label import MDLabel
 from kivymd.uix.menu import MDDropdownMenu
 
 
+def sync_children(box, widget_class, items: list[dict]) -> None:
+    """Show one widget per item, reusing the widgets already in the box.
+
+    Building a KivyMD card is slow (hundreds of milliseconds for a full tank
+    list on a phone), while updating its properties is almost free.
+    """
+    widgets = list(reversed(box.children))  # children are stored last-first
+    for widget in widgets[len(items):]:
+        box.remove_widget(widget)
+    for widget, values in zip(widgets, items):
+        for name, value in values.items():
+            setattr(widget, name, value)
+    for values in items[len(widgets):]:
+        box.add_widget(widget_class(**values))
+
+
 class PopupMenu(MDDropdownMenu):
     """Drop-down menu that always stays inside the window.
 
@@ -86,6 +102,25 @@ class TotalRow(ButtonBehavior, MDBoxLayout):
     mass_text = StringProperty()
     volume_text = StringProperty()
     note_text = StringProperty()
+
+
+class StatTile(MDBoxLayout):
+    """A number with a caption."""
+
+    caption = StringProperty()
+    value = StringProperty()
+
+
+class FlowRow(ButtonBehavior, MDBoxLayout):
+    """How much fuel left one tank; a tap selects the tank."""
+
+    tank_id = NumericProperty(0)
+    tank_name = StringProperty()
+    value_text = StringProperty()
+    note_text = StringProperty()
+    ratio = NumericProperty(-1)
+    bar_color = ColorProperty("#F2A33A")
+    selected = BooleanProperty(False)
 
 
 class ValueField(ButtonBehavior, MDBoxLayout):

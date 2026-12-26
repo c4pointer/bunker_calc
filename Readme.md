@@ -84,6 +84,8 @@ signature.
 - **Fuels and lubricating oils are configurable**, HFO and MDO are there from
   the start.
 - **Every tank keeps** its own density and the history of its readings.
+- **Trends**: fuel on board over time, consumption per day and the tanks the fuel
+  left from, worked out from the saved readings.
 - **Your data stays on the phone**, in the private storage of the app, and
   survives updates. Nothing is sent anywhere unless you share a file.
 
@@ -146,7 +148,7 @@ flows, the other looks for cut-off text at phone pixel densities and font
 sizes. They run without a display through the SDL offscreen driver:
 
 ```
-BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py
+BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py tests/test_chart.py
 ```
 
 `tools/screenshot.py` renders every screen to PNG the same way, and

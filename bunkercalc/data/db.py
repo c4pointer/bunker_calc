@@ -641,6 +641,15 @@ class Database:
         )
         return [self._reading(row) for row in rows]
 
+    def vessel_readings(self, vessel_id: int) -> list[Reading]:
+        """All readings of a vessel, oldest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM reading WHERE tank_id IN "
+            "(SELECT id FROM tank WHERE vessel_id = ?) ORDER BY taken_at, id",
+            (vessel_id,),
+        )
+        return [self._reading(row) for row in rows]
+
     def delete_reading(self, reading_id: int) -> None:
         with self.transaction():
             self._conn.execute("DELETE FROM reading WHERE id = ?", (reading_id,))

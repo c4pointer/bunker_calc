@@ -1,4 +1,4 @@
-"""Open menus and the tank form, and print every text that is cut off.
+"""Open menus, the tank form and the trends, and print every text cut off.
 
 Run by ``test_ui_layout.py`` in a process of its own: Kivy fixes the pixel
 density and the font size when it is imported. Usage::
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -33,6 +34,7 @@ from kivymd.uix.scrollview import MDScrollView  # noqa: E402
 from kivymd.uix.textfield import MDTextField  # noqa: E402
 
 from bunkercalc.ui.app import BunkerCalcApp  # noqa: E402
+from bunkercalc.ui.chart import TimeChart  # noqa: E402
 
 SETTLE = 0.6  # seconds; longer than the slide and label animations
 SLACK = 1.5  # pixels lost to rounding
@@ -84,16 +86,33 @@ def check_field(where: str, field: MDTextField, scroll: MDScrollView) -> None:
         problem(where, text, f"is cut by the top bar, {top - limit:.0f} px")
 
 
-def check_form(where: str) -> None:
-    screen = app.manager.get_screen("tank_edit")
+def check_chart(where: str, chart: TimeChart) -> None:
+    """Axis labels are painted by the chart and must not touch each other."""
+    if chart.marks and not chart.texts:
+        problem(where, chart.kind, "chart has no labels")
+    for number, (text, x, y, width, height) in enumerate(chart.texts):
+        checked.append(text)
+        if (x < chart.x - SLACK or x + width > chart.right + SLACK
+                or y < chart.y - SLACK or y + height > chart.top + SLACK):
+            problem(where, text, "is outside of the chart")
+        for other, x2, y2, width2, height2 in chart.texts[:number]:
+            if (x < x2 + width2 and x2 < x + width
+                    and y + SLACK < y2 + height2 and y2 + SLACK < y + height):
+                problem(where, text, f"covers {other!r}")
+
+
+def check_page(where: str, name: str = "tank_edit") -> None:
+    screen = app.manager.get_screen(name)
     if app.manager.current_screen is not screen or app.manager.transition.is_active:
-        problem(where, "tank_edit", "is not open")
+        problem(where, name, "is not open")
     scroll = next(w for w in screen.walk() if isinstance(w, MDScrollView))
     for widget in list(scroll.walk(restrict=True)):
         if not shown(widget, screen):
             continue
         if isinstance(widget, MDTextField):
             check_field(where, widget, scroll)
+        elif isinstance(widget, TimeChart):
+            check_chart(where, widget)
         elif isinstance(widget, Label) and widget.text:
             check_label(where, widget)
 
@@ -138,7 +157,7 @@ def steps() -> Iterator[None]:
 
     home.add_tank()
     yield
-    check_form("new tank")
+    check_page("new tank")
     card = next(w for w in edit.walk() if getattr(w, "on_release", None)
                 and any(getattr(c, "text", "") == edit.fuel_text for c in w.children))
     edit.choose_fuel(card)
@@ -147,22 +166,22 @@ def steps() -> Iterator[None]:
 
     ids.name.focus = True
     yield
-    check_form("new tank, name focused")
+    check_page("new tank, name focused")
     ids.name.focus = False
     ids.name.text = "1P"
     ids.height.text = "154"
     yield
-    check_form("new tank, filled")
+    check_page("new tank, filled")
     ids.mode.value = "direct"
     yield
-    check_form("new direct tank")
+    check_page("new direct tank")
     ids.capacity.focus = True
     yield
-    check_form("new direct tank, capacity focused")
+    check_page("new direct tank, capacity focused")
     ids.capacity.focus = False
     ids.capacity.text = "42"
     yield
-    check_form("new direct tank, filled")
+    check_page("new direct tank, filled")
 
     tanks = {tank.mode: tank for tank in app.db.tanks(app.vessel_id)}
     for mode in ("table", "direct", "table"):
@@ -170,7 +189,29 @@ def steps() -> Iterator[None]:
         yield
         app.go("tank_edit", tank_id=tanks[mode].id)
         yield
-        check_form(f"existing {mode} tank")
+        check_page(f"existing {mode} tank")
+
+    app.home()
+    yield
+    app.go("trends")
+    yield
+    check_page("trends without readings", "trends")
+    trends = app.manager.get_screen("trends")
+    heavy = [tank for tank in app.db.tanks(app.vessel_id) if tank.mode == "table"][:3]
+    for days_ago in range(120, 0, -1):
+        when = (datetime.now() - timedelta(days=days_ago)).isoformat(timespec="seconds")
+        for number, tank in enumerate(heavy[: 2 + (days_ago % 5 > 0)]):
+            mass = 1000.0 * number + 12.5 * (days_ago % 60)
+            app.db.add_reading(tank.id, 1, 0, 45, 0.95, mass, 1, mass, taken_at=when)
+    for period in ("7", "30", "90", ""):
+        trends.period = period
+        trends.refresh()
+        yield
+        check_page(f"trends, period {period or 'all'}", "trends")
+    trends.ids.board.selected = next(m for m in trends.ids.board.marks if not m.solid)
+    trends.ids.usage.selected = trends.ids.usage.marks[-1]
+    yield
+    check_page("trends, marks selected", "trends")
 
 
 def main() -> None:
