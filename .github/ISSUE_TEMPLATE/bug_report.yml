@@ -1,0 +1,35 @@
+name: Something does not work
+description: A crash, a file that does not import, or a screen that looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what did you expect? Screenshots help. Please remove private data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. Open a tank
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of BunkerCalc
+      description: Shown in Settings.
+      placeholder: 2.1.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer, and its system
+      placeholder: Moto G84, Android 15
+    validations:
+      required: true
