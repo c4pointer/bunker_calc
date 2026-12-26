@@ -141,11 +141,12 @@ KivyMD 2.0 depends on `pycairo`, which needs the cairo headers
 .venv/bin/python -m pytest
 ```
 
-The UI smoke test drives the real app and needs OpenGL. It runs without a
-display through the SDL offscreen driver:
+The UI tests drive the real app and need OpenGL: one goes through the main
+flows, the other looks for cut-off text at phone pixel densities and font
+sizes. They run without a display through the SDL offscreen driver:
 
 ```
-BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests/test_ui_smoke.py
+BUNKERCALC_UI_TESTS=1 SDL_VIDEODRIVER=offscreen .venv/bin/python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py
 ```
 
 `tools/screenshot.py` renders every screen to PNG the same way, and

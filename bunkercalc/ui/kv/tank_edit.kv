@@ -1,4 +1,5 @@
 #:import dp kivy.metrics.dp
+#:import sp kivy.metrics.sp
 #:import numeric_filter bunkercalc.ui.dialogs.numeric_filter
 
 <TankEditScreen>:
@@ -34,7 +35,8 @@
             MDBoxLayout:
                 orientation: "vertical"
                 adaptive_height: True
-                padding: dp(16), dp(8), dp(16), dp(28)
+                # The label on the border of the first field needs room above it.
+                padding: dp(16), sp(16), dp(16), dp(28)
                 spacing: dp(14)
 
                 MDTextField:
@@ -87,18 +89,22 @@
                     MDTextFieldHintText:
                         text: "Density at 15 °C, kg/l"
 
-                MDTextField:
-                    id: capacity
-                    mode: "outlined"
-                    multiline: False
-                    input_filter: numeric_filter
+                # The box is hidden, not the field: a field places its label by
+                # its own height and does not move it when the height changes.
+                MDBoxLayout:
                     size_hint_y: None
-                    height: dp(56) if root.mode == "direct" else 0
+                    height: capacity.height if root.mode == "direct" else 0
                     opacity: 1 if root.mode == "direct" else 0
                     disabled: root.mode != "direct"
 
-                    MDTextFieldHintText:
-                        text: "Capacity, m³ (optional)"
+                    MDTextField:
+                        id: capacity
+                        mode: "outlined"
+                        multiline: False
+                        input_filter: numeric_filter
+
+                        MDTextFieldHintText:
+                            text: "Capacity, m³ (optional)"
 
                 MDBoxLayout:
                     orientation: "vertical"

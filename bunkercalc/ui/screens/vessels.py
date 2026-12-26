@@ -7,13 +7,12 @@ import re
 from typing import Optional
 
 from kivy.logger import Logger
-from kivymd.uix.menu import MDDropdownMenu
 
 from ...data import vessel_io
 from ...data.db import StorageError
 from ...services import files
 from ..dialogs import confirm, form, snack
-from ..widgets import InfoRow
+from ..widgets import InfoRow, PopupMenu
 from .base import BaseScreen
 
 SQLITE_MAGIC = b"SQLite format 3\x00"
@@ -22,7 +21,7 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 class VesselsScreen(BaseScreen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._menu: Optional[MDDropdownMenu] = None
+        self._menu: Optional[PopupMenu] = None
 
     def refresh(self) -> None:
         box = self.ids.rows
@@ -56,7 +55,7 @@ class VesselsScreen(BaseScreen):
             {"text": text, "on_release": lambda action=action: self._run(action, vessel_id)}
             for text, action in actions
         ]
-        self._menu = MDDropdownMenu(caller=row.children[0], items=items)
+        self._menu = PopupMenu(caller=row.children[0], items=items)
         self._menu.open()
 
     def _run(self, action, vessel_id: int) -> None:
