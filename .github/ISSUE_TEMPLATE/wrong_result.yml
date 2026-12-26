@@ -1,0 +1,38 @@
+name: Wrong result
+description: The volume or the mass differs from what it should be
+labels: [bug]
+body:
+  - type: textarea
+    id: input
+    attributes:
+      label: What was entered
+      description: Sounding or ullage, trim, temperature, density at 15 °C, fuel or lubricating oil.
+    validations:
+      required: true
+  - type: textarea
+    id: table
+    attributes:
+      label: Lines of the tank table around this level
+      description: Not needed for a tank with a directly entered volume.
+  - type: input
+    id: actual
+    attributes:
+      label: Result of the app
+      placeholder: 153.20 m³, 144.91 MT
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result and its source
+      description: For example the approved tables of the vessel, or ASTM Table 54B.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of BunkerCalc
+      description: Shown in Settings.
+      placeholder: 2.1.0
+    validations:
+      required: true

@@ -6,6 +6,7 @@
   <a href="https://github.com/c4pointer/bunker_calc/releases/latest"><img src="https://img.shields.io/github/v/release/c4pointer/bunker_calc?label=release&color=FFB300" alt="Latest release"></a>
   <a href="https://github.com/c4pointer/bunker_calc/actions/workflows/build.yml"><img src="https://github.com/c4pointer/bunker_calc/actions/workflows/build.yml/badge.svg?branch=main" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-7%2B-3DDC84?logo=android&logoColor=white" alt="Android 7 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="https://odoo-dev.org"><img src="https://img.shields.io/badge/developer-odoo--dev.org-16324A" alt="Developer: odoo-dev.org"></a>
 </p>
 
@@ -222,6 +223,16 @@ the same key and has a higher version code, so release builds need the
 keystore. The release job reads it from the secrets `KEYSTORE_B64`,
 `KEYSTORE_PASSWORD` and `KEY_ALIAS` of the `release` environment. Only the
 signing job sees them; the job that builds the APK does not.
+
+## Contributing
+
+Bug reports, ideas and fixes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Please report security problems privately, as described in
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
 
 ## Developer
 
