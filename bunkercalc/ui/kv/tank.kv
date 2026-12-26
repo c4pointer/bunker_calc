@@ -30,86 +30,100 @@
                     icon: "pencil-outline"
                     on_release: app.go("tank_edit", tank_id=root.tank_id)
 
+        # In a wide window the keypad stands beside the result, not below.
         MDBoxLayout:
-            orientation: "vertical"
+            orientation: "horizontal" if app.wide else "vertical"
             padding: dp(12), dp(4), dp(12), dp(12)
-            spacing: dp(10)
+            spacing: dp(20) if app.wide else dp(10)
 
-            MDCard:
-                style: "filled"
+            MDBoxLayout:
                 orientation: "vertical"
-                size_hint_y: None
-                height: max(dp(48), self.minimum_height)
-                padding: dp(16), dp(12)
-                spacing: dp(4)
-                radius: [dp(20)]
-                theme_bg_color: "Custom"
-                md_bg_color: app.theme_cls.primaryContainerColor
+                adaptive_height: True
+                pos_hint: {"top": 1} if app.wide else {}
+                spacing: dp(10)
 
-                MDBoxLayout:
-                    adaptive_height: True
-                    spacing: dp(10)
+                MDCard:
+                    style: "filled"
+                    orientation: "vertical"
+                    size_hint_y: None
+                    height: max(dp(48), self.minimum_height)
+                    padding: dp(16), dp(12)
+                    spacing: dp(4)
+                    radius: [dp(20)]
+                    theme_bg_color: "Custom"
+                    md_bg_color: app.theme_cls.primaryContainerColor
 
-                    FuelBadge:
-                        text: root.fuel_code
-                        badge_color: root.fuel_color
-                        pos_hint: {"center_y": .5}
+                    MDBoxLayout:
+                        adaptive_height: True
+                        spacing: dp(10)
+
+                        FuelBadge:
+                            text: root.fuel_code
+                            badge_color: root.fuel_color
+                            pos_hint: {"center_y": .5}
+
+                        MDLabel:
+                            text: root.subtitle
+                            font_style: "Body"
+                            role: "small"
+                            adaptive_height: True
+                            pos_hint: {"center_y": .5}
+                            theme_text_color: "Custom"
+                            text_color: app.theme_cls.onPrimaryContainerColor
 
                     MDLabel:
-                        text: root.subtitle
-                        font_style: "Body"
+                        text: root.mass_text
+                        font_style: "Display"
                         role: "small"
+                        bold: True
                         adaptive_height: True
-                        pos_hint: {"center_y": .5}
                         theme_text_color: "Custom"
                         text_color: app.theme_cls.onPrimaryContainerColor
 
-                MDLabel:
-                    text: root.mass_text
-                    font_style: "Display"
-                    role: "small"
-                    bold: True
+                    MDLabel:
+                        text: root.volume_text
+                        font_style: "Body"
+                        role: "large"
+                        adaptive_height: True
+                        theme_text_color: "Custom"
+                        text_color: app.theme_cls.onPrimaryContainerColor
+
+                    MDLabel:
+                        text: root.note_text
+                        font_style: "Body"
+                        role: "small"
+                        adaptive_height: True
+                        theme_text_color: "Custom"
+                        text_color:
+                            app.theme_cls.errorColor if root.has_error \
+                            else app.theme_cls.onPrimaryContainerColor
+
+                MDGridLayout:
+                    id: fields
+                    # Three in a row only when a value such as 0.9482 fits into a
+                    # third of the width at the user's font size.
+                    cols:
+                        3 if len(self.children) == 3 \
+                        and (self.width - dp(16)) / 3 - dp(24) >= sp(90) else 2
                     adaptive_height: True
-                    theme_text_color: "Custom"
-                    text_color: app.theme_cls.onPrimaryContainerColor
+                    spacing: dp(8)
 
                 MDLabel:
-                    text: root.volume_text
+                    text: root.previous_text
                     font_style: "Body"
-                    role: "large"
-                    adaptive_height: True
-                    theme_text_color: "Custom"
-                    text_color: app.theme_cls.onPrimaryContainerColor
-
-                MDLabel:
-                    text: root.note_text
-                    font_style: "Body"
                     role: "small"
                     adaptive_height: True
                     theme_text_color: "Custom"
-                    text_color:
-                        app.theme_cls.errorColor if root.has_error \
-                        else app.theme_cls.onPrimaryContainerColor
-
-            MDGridLayout:
-                id: fields
-                # Three in a row only when a value such as 0.9482 fits into a
-                # third of the width at the user's font size.
-                cols:
-                    3 if len(self.children) == 3 \
-                    and (self.width - dp(16)) / 3 - dp(24) >= sp(90) else 2
-                adaptive_height: True
-                spacing: dp(8)
-
-            MDLabel:
-                text: root.previous_text
-                font_style: "Body"
-                role: "small"
-                adaptive_height: True
-                theme_text_color: "Custom"
-                text_color: app.theme_cls.onSurfaceVariantColor
+                    text_color: app.theme_cls.onSurfaceVariantColor
 
             MDGridLayout:
                 id: keypad
                 cols: 4
                 spacing: dp(8)
+                size_hint: (None, None) if app.wide else (1, 1)
+                # Depend on app.wide to be set again after the layout changed them.
+                width: dp(400) if app.wide else self.width
+                height:
+                    min(dp(400), self.parent.height - dp(16)) \
+                    if app.wide and self.parent else self.height
+                pos_hint: {"top": 1} if app.wide else {}

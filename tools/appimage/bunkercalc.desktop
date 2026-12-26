@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=BunkerCalc
+Comment=Fuel sounding calculator for marine engineers
+Exec=bunkercalc
+Icon=bunkercalc
+Categories=Utility;Science;
+Terminal=false
+StartupWMClass=bunkercalc

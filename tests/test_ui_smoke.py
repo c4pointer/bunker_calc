@@ -24,7 +24,12 @@ CSV = (
 ).encode()
 
 
-def test_main_flows(tmp_path):
+def test_main_flows(tmp_path, monkeypatch):
+    from bunkercalc.services import desktop
+
+    # No dialogs on the screen of whoever runs the tests, no files at home.
+    monkeypatch.setattr(desktop, "dialog_tool", lambda: None)
+    monkeypatch.setattr(desktop, "documents_dir", lambda: tmp_path / "Documents")
     os.environ.setdefault("KIVY_NO_ARGS", "1")
     os.environ.setdefault("KIVY_NO_FILELOG", "1")
     from kivy.base import EventLoop
@@ -41,6 +46,7 @@ def test_main_flows(tmp_path):
     deadline = [0.0]
     pressed = []
     tapped = []
+    exported = []
 
     def screen(name):
         return app.manager.get_screen(name)
@@ -567,6 +573,59 @@ def test_main_flows(tmp_path):
         assert board.detail.startswith("60.00 MT")
         app.home()
 
+    def physical_keyboard_enters_a_reading():
+        from bunkercalc.ui import dialogs
+
+        def type_keys(*sequence, modifiers=()):
+            for key in sequence:
+                code, text = key if isinstance(key, tuple) else (ord(key), key)
+                Window.dispatch("on_keyboard", code, 0, text, list(modifiers))
+
+        if app.manager.transition.is_active:
+            return RETRY
+        tab, enter, delete, backspace, escape = (
+            (code, None) for code in (9, 13, 127, 8, 27)
+        )
+        if app.manager.current == "home":
+            ship = app.db.add_vessel("Keyboard")
+            app.select_vessel(ship)
+            tank = app.db.add_tank(ship, "K", app.db.fuel_by_code("HFO").id, mode=MODE_DIRECT)
+            app.open_tank(tank)
+            return RETRY
+        calc = screen("tank")
+        text = lambda key: calc.fields[key].text  # noqa: E731
+        type_keys("1", (258, None), ",", "5", "7", backspace)  # 258: 2 of the number pad
+        assert text("level") == "12.5"
+        type_keys("-")
+        assert text("level") == "12.5"  # a volume has no sign
+        type_keys(tab, "-", "5")
+        assert text("temp") == "-5"  # typed over the old value
+        type_keys(delete, "2", "0")
+        assert text("temp") == "20"
+        type_keys((9, None), modifiers=["shift"])
+        assert calc.active == "level"
+        type_keys("c", modifiers=["ctrl"])
+        dialogs.confirm("Question", "?", lambda: None)
+        type_keys("9", enter)
+        assert text("level") == "12.5" and app.manager.current == "tank"
+        type_keys(escape)  # closes the dialog only
+        assert app.manager.current == "tank"
+        for child in list(Window.children):  # still fading out
+            if child is not app.manager:
+                Window.remove_widget(child)
+        type_keys(enter)
+        assert app.manager.current == "home"
+        assert app.db.last_reading(calc.tank_id).volume == 12.5
+
+    def file_is_exported():
+        saved = tmp_path / "Documents" / "BunkerCalc" / "Keyboard.bunkercalc.json"
+        if not saved.exists():
+            if not exported:
+                exported.append(True)
+                screen("vessels").export(app.vessel_id)
+            return RETRY
+        assert '"Keyboard"' in saved.read_text(encoding="utf-8")
+
     steps = [
         touch_opens_a_tank,
         press_is_drawn_without_a_framebuffer,
@@ -587,6 +646,8 @@ def test_main_flows(tmp_path):
         direct_tank_and_other_screens,
         trends_follow_the_readings,
         tap_on_a_chart_shows_the_value,
+        physical_keyboard_enters_a_reading,
+        file_is_exported,
     ]
 
     def run_step(_dt):
@@ -615,4 +676,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 19
+    assert len(done) == 21

@@ -25,7 +25,7 @@
             MDBoxLayout:
                 orientation: "vertical"
                 adaptive_height: True
-                padding: 0, 0, 0, dp(28)
+                padding: app.gutter(self.width, 0), 0, app.gutter(self.width, 0), dp(28)
                 spacing: dp(8)
 
                 MDBoxLayout:
@@ -62,7 +62,7 @@
                     MDLabel:
                         text:
                             "A vessel file carries all tanks and sounding tables. " \
-                            "Export it here and import it on another phone. " \
+                            "Export it here and import it on another device. " \
                             "Databases of BunkerCalc 1.x (.db) can be imported too."
                         adaptive_height: True
                         font_style: "Body"

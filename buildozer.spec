@@ -6,7 +6,7 @@ package.domain = org.c4pointer
 
 source.dir = .
 source.include_exts = py,kv,png,json,ttf
-source.exclude_dirs = tests, tools, bin, venv, .venv, output, docs, .github, .buildozer, .idea, .pytest_cache
+source.exclude_dirs = tests, tools, bin, dist, venv, .venv, output, docs, .github, .buildozer, .idea, .pytest_cache
 source.exclude_patterns = *.db,*.md,Dockerfile
 
 # The human readable version lives in the package; tests keep

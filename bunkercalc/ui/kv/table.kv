@@ -50,7 +50,7 @@
         MDLabel:
             text: root.header
             adaptive_height: True
-            padding: dp(20), dp(8)
+            padding: app.gutter(self.width, dp(20)), dp(8)
             font_style: "Label"
             role: "large"
             theme_text_color: "Custom"
@@ -65,6 +65,7 @@
 
             RecycleBoxLayout:
                 orientation: "vertical"
+                padding: app.gutter(self.width, 0), 0
                 default_size: None, dp(44)
                 default_size_hint: 1, None
                 size_hint_y: None

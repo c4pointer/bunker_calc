@@ -71,7 +71,7 @@ class ReportDetailsScreen(BaseScreen):
                 name, content = self.manager.get_screen("report").render(
                     self.kind, details, when
                 )
-                snack(files.export_file(name, content, self.app.export_dir))
+                files.export_file(name, content, self.app.export_dir, snack)
             except Exception as exc:
                 Logger.exception("report: export failed")
                 snack(f"Export failed: {exc}")

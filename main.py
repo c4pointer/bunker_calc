@@ -2,7 +2,7 @@
 
 import os
 
-from bunkercalc.services import crashlog, splash
+from bunkercalc.services import crashlog, desktop, splash
 
 if __name__ == "__main__":
     # Set by python-for-android; recording starts before Kivy is imported.
@@ -10,6 +10,8 @@ if __name__ == "__main__":
     if private:
         crashlog.install(os.path.join(private, "crash"))
         splash.hold()
+    else:
+        desktop.prepare()
 
     from bunkercalc.ui.app import run
 

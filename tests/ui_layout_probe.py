@@ -21,8 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from kivy.config import Config  # noqa: E402
 
 DENSITY = float(os.environ["KIVY_METRICS_DENSITY"])
-Config.set("graphics", "width", str(round(388 * DENSITY)))
-Config.set("graphics", "height", str(round(500 * DENSITY)))
+SIZE = tuple(int(side) for side in os.environ.get("PROBE_SIZE", "388x500").split("x"))  # dp
+Config.set("graphics", "width", str(round(SIZE[0] * DENSITY)))
+Config.set("graphics", "height", str(round(SIZE[1] * DENSITY)))
 
 from kivy.clock import Clock  # noqa: E402
 from kivy.core.window import Window  # noqa: E402
@@ -63,7 +64,8 @@ def check_label(where: str, label: Label) -> None:
         problem(where, label.text, f"is off the screen: {left:.0f}..{right:.0f}")
     if label.texture_size[0] > label.width + SLACK:
         problem(where, label.text, "is wider than its place")
-    if getattr(label, "is_shortened", False):
+    # The cards of the home screen may shorten the details of a reading.
+    if getattr(label, "is_shortened", False) and not where.startswith("home"):
         problem(where, label.text, "is shortened")
 
 
@@ -101,12 +103,27 @@ def check_chart(where: str, chart: TimeChart) -> None:
                 problem(where, text, f"covers {other!r}")
 
 
+def check_overlap(where: str, keypad: Widget) -> None:
+    """The keypad must be on the screen and beside or below everything else."""
+    keypad = keypad.__self__  # ids hold weak proxies
+    left, bottom = keypad.to_window(*keypad.pos)
+    if left < 0 or bottom < 0 or left + keypad.width > Window.width + SLACK:
+        problem(where, "keypad", "is off the screen")
+    if min(key.height for key in keypad.children) < 30:
+        problem(where, "keypad", "has flat keys")
+    for other in keypad.parent.children:
+        if other is keypad:
+            continue
+        if other.right > keypad.x + SLACK and other.y < keypad.top - SLACK:
+            problem(where, "keypad", "covers the result")
+
+
 def check_page(where: str, name: str = "tank_edit") -> None:
     screen = app.manager.get_screen(name)
     if app.manager.current_screen is not screen or app.manager.transition.is_active:
         problem(where, name, "is not open")
-    scroll = next(w for w in screen.walk() if isinstance(w, MDScrollView))
-    for widget in list(scroll.walk(restrict=True)):
+    scroll = next((w for w in screen.walk() if isinstance(w, MDScrollView)), None)
+    for widget in list((scroll or screen).walk(restrict=True)):
         if not shown(widget, screen):
             continue
         if isinstance(widget, MDTextField):
@@ -212,6 +229,27 @@ def steps() -> Iterator[None]:
     trends.ids.usage.selected = trends.ids.usage.marks[-1]
     yield
     check_page("trends, marks selected", "trends")
+
+    if DENSITY > 1 or os.environ.get("KIVY_METRICS_FONTSCALE", "1.0") != "1.0":
+        return  # these are phones, their window is not resized
+    first = app.wide
+    for width, height in ((1200, 800), (899, 700), (900, 600), (400, 600), (1900, 1000)):
+        Window.size = width, height
+        yield
+        if app.wide is not (width >= 900):
+            problem(f"{width} px", "layout", f"wide is {app.wide}, first {first}")
+        check_page(f"trends, {width} px", "trends")
+        app.home()
+        yield
+        check_page(f"home, {width} px", "home")
+        app.open_tank(heavy[0].id)
+        yield
+        check_page(f"tank, {width} px", "tank")
+        check_overlap(f"tank, {width} px", app.manager.get_screen("tank").ids.keypad)
+        app.home()
+        yield
+        app.go("trends")
+        yield
 
 
 def main() -> None:

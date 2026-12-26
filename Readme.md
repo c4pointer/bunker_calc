@@ -20,6 +20,20 @@ bunker report. It needs no internet connection, except to look for updates.
 open the APK on a 64-bit ARM phone with Android 7 or newer. Later versions are
 installed from inside the app: Settings, *Check for updates*.
 
+**Linux:** download the `.AppImage` file, allow it to run and start it. It works
+on 64-bit PCs with Ubuntu 22.04 or another system of the same age or newer:
+
+```
+chmod +x bunkercalc-*-x86_64.AppImage
+./bunkercalc-*-x86_64.AppImage
+```
+
+Nothing is installed; the data is kept in `~/.config/bunkercalc`. A new version
+is a new file, the app only tells you about it. Readings can be typed on the
+keyboard: Tab goes to the next field, Enter saves. The phone and the computer
+keep separate data; a vessel with its tanks and tables can be moved as a file,
+readings cannot.
+
 ## A look at the app
 
 <table>
@@ -126,7 +140,17 @@ tests                   unit tests and a UI smoke test
 tools                   build, screenshot and conversion scripts
 ```
 
-### Run on a desktop
+### Build the Linux package
+
+```
+tools/build_appimage.sh        # dist/bunkercalc-<version>-x86_64.AppImage
+tools/build_appimage.sh test   # starts it in a clean container
+```
+
+It needs Docker only. The packages inside are pinned in
+`tools/appimage/requirements.txt`, written by `tools/appimage/lock.sh`.
+
+### Run from the source code
 
 ```
 python -m venv .venv

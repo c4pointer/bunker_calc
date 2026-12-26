@@ -217,6 +217,6 @@ class TankEditScreen(BaseScreen):
         vessel = self.app.vessel_name or "vessel"
         name = re.sub(r"[^\w.-]+", "_", f"{vessel}_{self.title}").strip("_") + ".csv"
         try:
-            snack(files.export_file(name, table_to_csv(table), self.app.export_dir))
+            files.export_file(name, table_to_csv(table), self.app.export_dir, snack)
         except Exception as exc:
             snack(f"Export failed: {exc}")
