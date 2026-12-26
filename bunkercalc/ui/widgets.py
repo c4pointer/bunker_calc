@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from kivy.core.window import Window
+from kivy.metrics import dp
 from kivy.properties import (
     BooleanProperty,
     ColorProperty,
@@ -15,6 +17,29 @@ from kivy.uix.widget import Widget
 from kivymd.uix.boxlayout import MDBoxLayout
 from kivymd.uix.card import MDCard
 from kivymd.uix.label import MDLabel
+from kivymd.uix.menu import MDDropdownMenu
+
+
+class PopupMenu(MDDropdownMenu):
+    """Drop-down menu that always stays inside the window.
+
+    ``MDDropdownMenu`` of KivyMD 2.0.0 chooses its side while it is still
+    100 px wide and grows to 240 dp afterwards, so on a phone a menu opened
+    near the right edge ran off the screen.
+    """
+
+    def __init__(self, menu_width: float = 0, **kwargs):
+        self._menu_width = menu_width or dp(240)
+        super().__init__(**kwargs)
+
+    def adjust_width(self) -> None:
+        self.width = min(self._menu_width, Window.width - 2 * self.border_margin)
+
+    def set_menu_pos(self, *args) -> None:
+        super().set_menu_pos(*args)
+        rightmost = Window.width - self.width - self.border_margin
+        centred = self._start_coords[0] - self.width / 2  # on the caller
+        self.x = max(self.border_margin, min(centred, rightmost))
 
 
 class FuelBadge(MDLabel):

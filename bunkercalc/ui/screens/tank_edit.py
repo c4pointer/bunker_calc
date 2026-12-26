@@ -7,7 +7,6 @@ from typing import Optional
 
 from kivy.core.clipboard import Clipboard
 from kivy.properties import BooleanProperty, ColorProperty, StringProperty
-from kivymd.uix.menu import MDDropdownMenu
 
 from ...core.models import (
     LEVEL_SOUNDING,
@@ -20,6 +19,7 @@ from ...data.db import StorageError
 from ...data.table_import import table_to_csv
 from ...services import files
 from ..dialogs import confirm, parse_float, snack
+from ..widgets import PopupMenu
 from .base import BaseScreen
 
 
@@ -37,7 +37,7 @@ class TankEditScreen(BaseScreen):
         self.tank_id = 0
         self.fuel_id = 0
         self.new_fuel_id = 0
-        self._menu: Optional[MDDropdownMenu] = None
+        self._menu: Optional[PopupMenu] = None
 
     def setup(self, tank_id: int = 0, fuel_id: int = 0, **_params) -> None:
         self.tank_id = tank_id
@@ -105,7 +105,7 @@ class TankEditScreen(BaseScreen):
             for fuel in self.db.fuels()
         ]
         items.append({"text": "+ New fuel or oil", "on_release": self._new_fuel})
-        self._menu = MDDropdownMenu(caller=caller, items=items)
+        self._menu = PopupMenu(caller=caller, items=items, menu_width=caller.width)
         self._menu.open()
 
     def _new_fuel(self) -> None:

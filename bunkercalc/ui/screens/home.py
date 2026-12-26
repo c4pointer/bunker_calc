@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from kivy.properties import BooleanProperty, NumericProperty, StringProperty
-from kivymd.uix.menu import MDDropdownMenu
 
 from ...core.models import MODE_DIRECT
 from ...core.report import number, short_time, trimmed
 from ..dialogs import confirm
-from ..widgets import TankCard, TotalRow
+from ..widgets import PopupMenu, TankCard, TotalRow
 from .base import BaseScreen
 
 
@@ -131,7 +130,7 @@ class HomeScreen(BaseScreen):
                 ("New fuel or oil", self.add_fuel),
                 *actions,
             ]
-        self._menu = MDDropdownMenu(
+        self._menu = PopupMenu(
             caller=caller,
             items=[
                 {"text": text, "on_release": lambda action=action: self._run(action)}
