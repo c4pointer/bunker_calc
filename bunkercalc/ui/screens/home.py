@@ -7,24 +7,8 @@ from kivy.properties import BooleanProperty, NumericProperty, StringProperty
 from ...core.models import MODE_DIRECT
 from ...core.report import number, short_time, trimmed
 from ..dialogs import confirm
-from ..widgets import PopupMenu, TankCard, TotalRow
+from ..widgets import PopupMenu, TankCard, TotalRow, sync_children
 from .base import BaseScreen
-
-
-def _sync(box, widget_class, items: list[dict]) -> None:
-    """Show one widget per item, reusing the widgets already in the box.
-
-    Building a KivyMD card is slow (hundreds of milliseconds for a full tank
-    list on a phone), while updating its properties is almost free.
-    """
-    widgets = list(reversed(box.children))  # children are stored last-first
-    for widget in widgets[len(items):]:
-        box.remove_widget(widget)
-    for widget, values in zip(widgets, items):
-        for name, value in values.items():
-            setattr(widget, name, value)
-    for values in items[len(widgets):]:
-        box.add_widget(widget_class(**values))
 
 
 class HomeScreen(BaseScreen):
@@ -47,8 +31,8 @@ class HomeScreen(BaseScreen):
         totals_box = self.ids.totals
         tank_box = self.ids.tank_list
         if not self.has_vessel:
-            _sync(totals_box, TotalRow, [])
-            _sync(tank_box, TankCard, [])
+            sync_children(totals_box, TotalRow, [])
+            sync_children(tank_box, TankCard, [])
             self.has_tanks = False
             self.empty_text = "No vessel yet.\nAdd one or import a vessel file."
             return
@@ -60,7 +44,7 @@ class HomeScreen(BaseScreen):
         if chosen is None:  # the last tank with this fuel is gone
             self.fuel_filter = 0
         self.list_title = f"Tanks: {chosen.code} only" if chosen else "Tanks"
-        _sync(
+        sync_children(
             totals_box,
             TotalRow,
             [
@@ -113,7 +97,7 @@ class HomeScreen(BaseScreen):
                     fill_ratio=-1 if ratio is None else ratio,
                 )
             )
-        _sync(tank_box, TankCard, cards)
+        sync_children(tank_box, TankCard, cards)
 
     def toggle_filter(self, fuel_id: int) -> None:
         """Show only the tanks with this fuel, or all of them again."""

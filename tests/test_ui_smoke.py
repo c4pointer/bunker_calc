@@ -40,6 +40,7 @@ def test_main_flows(tmp_path):
     RETRY = object()  # returned by a step whose precondition is not met yet
     deadline = [0.0]
     pressed = []
+    tapped = []
 
     def screen(name):
         return app.manager.get_screen(name)
@@ -492,6 +493,80 @@ def test_main_flows(tmp_path):
         assert totals["MDO"].volume == 12.5
         assert len(screen("home").ids.totals.children) == 2
 
+    def trends_follow_the_readings():
+        from datetime import datetime, timedelta
+
+        trends = screen("trends")
+        ship = app.db.add_vessel("Trends")
+        app.select_vessel(ship)
+        app.go("trends")
+        assert "No readings yet" in trends.empty_text and not trends.has_points
+        app.home()
+
+        fuel = app.db.fuel_by_code("HFO").id
+        one, two = (app.db.add_tank(ship, name, fuel, mode=MODE_DIRECT) for name in "AB")
+
+        def sound(days_ago, *masses):
+            when = datetime.now() - timedelta(days=days_ago)
+            for tank, mass in zip((one, two), masses):
+                app.db.add_reading(tank, None, 0, 15, 0.95, mass, 1, mass,
+                                   taken_at=when.isoformat(timespec="seconds"))
+
+        sound(40, 100, 50)
+        app.go("trends")
+        trends.set_period("30")
+        assert trends.empty_text == "No readings in this period."
+        trends.ids.period.value = ""  # the choice "All"
+        assert "Only one sounding" in trends.empty_text and trends.has_points
+        app.home()
+
+        sound(20, 70, 60)  # 10 MT moved to B, 20 MT used
+        sound(10, 70, 160)
+        sound(5, 60)  # B is not measured
+        app.go("trends")
+        assert trends.empty_text == "" and trends.grade == "HFO"
+        assert trends.ids.consumed.value == "30.0" and trends.ids.received.value == "100.0"
+        assert trends.ids.rate.value == "1.20"  # 30 MT in 20 + 5 days
+        board, usage = trends.ids.board, trends.ids.usage
+        assert [mark.value for mark in board.marks] == [150, 130, 230, 220]
+        assert [mark.solid for mark in board.marks] == [True, True, True, False]
+        assert [mark.value for mark in usage.marks] == pytest.approx([1, None, 2])
+        rows = list(reversed(trends.ids.flows.children))
+        assert [(row.tank_name, row.value_text) for row in rows] == [
+            ("A", "40.00 MT"), ("B", "0.00 MT")
+        ]
+        rows[1].dispatch("on_release")
+        assert [mark.value for mark in board.marks] == [50, 60, 160]
+        board.selected = board.marks[-1]
+        assert board.detail.startswith("160.00 MT")
+        rows[1].dispatch("on_release")
+        assert len(board.marks) == 4 and board.detail == ""
+        app.home()
+        app.go("history", tank_id=one)
+        app.go("trends", tank_id=one)
+        assert [mark.value for mark in board.marks] == [100, 70, 70, 60]
+
+    def tap_on_a_chart_shows_the_value():
+        """The page scrolls, so the tap reaches the chart through a ScrollView."""
+        trends = screen("trends")
+        board = trends.ids.board
+        if trends.x != 0 or app.manager.transition.is_active or not board.texts:
+            return RETRY
+        if not tapped:
+            for child in list(Window.children):  # dialogs left by other steps
+                if child is not app.manager:
+                    Window.remove_widget(child)
+            x, y = board.to_window(board.right - 20, board.center_y)
+            touch = Touch("test", 3, (x / Window.width, y / Window.height))
+            EventLoop.post_dispatch_input("begin", touch)
+            EventLoop.post_dispatch_input("end", touch)
+            tapped.append(touch)
+        if board.selected is None:
+            return RETRY
+        assert board.selected is board.marks[-1]
+        assert board.detail.startswith("60.00 MT")
+        app.home()
+
     steps = [
         touch_opens_a_tank,
         press_is_drawn_without_a_framebuffer,
@@ -510,6 +585,8 @@ def test_main_flows(tmp_path):
         bad_input_is_reported,
         new_vessel_and_tank,
         direct_tank_and_other_screens,
+        trends_follow_the_readings,
+        tap_on_a_chart_shows_the_value,
     ]
 
     def run_step(_dt):
@@ -538,4 +615,4 @@ def test_main_flows(tmp_path):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 17
+    assert len(done) == 19

@@ -39,7 +39,7 @@ jobs:
           # materialshapes/pycairo are only needed by a widget the app does not use.
           python -m pip install --quiet kivy==2.3.2 pillow "materialyoucolor>=3.0.3" "asynckivy>=0.6,<0.7"
           python -m pip install --quiet --no-deps kivymd==2.0.0
-          BUNKERCALC_UI_TESTS=1 xvfb-run --auto-servernum python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py
+          BUNKERCALC_UI_TESTS=1 xvfb-run --auto-servernum python -m pytest tests/test_ui_smoke.py tests/test_ui_layout.py tests/test_chart.py
 
   # Branches and pull requests: an unsigned-for-release debug build. This job
   # never sees the signing key and cannot write to the repository.

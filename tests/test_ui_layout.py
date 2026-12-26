@@ -1,4 +1,4 @@
-"""No text of the menus and the tank form may be cut off on a phone.
+"""No text of the menus, the tank form and the trends may be cut off on a phone.
 
 A pixel density above 1 matters: at density 1 KivyMD places menus correctly,
 on a phone they used to run off the right side. Needs an OpenGL window, see

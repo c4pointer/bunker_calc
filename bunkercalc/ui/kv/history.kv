@@ -19,6 +19,12 @@
             MDTopAppBarTitle:
                 text: root.title
 
+            MDTopAppBarTrailingButtonContainer:
+
+                MDActionTopAppBarButton:
+                    icon: "chart-line"
+                    on_release: app.go("trends", tank_id=root.tank_id)
+
         MDLabel:
             text: "No readings yet."
             halign: "center"

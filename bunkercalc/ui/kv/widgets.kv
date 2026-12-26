@@ -158,6 +158,68 @@
         theme_text_color: "Custom"
         text_color: app.theme_cls.onPrimaryContainerColor
 
+<StatTile>:
+    orientation: "vertical"
+    adaptive_height: True
+    spacing: dp(2)
+
+    MDLabel:
+        text: root.caption
+        font_style: "Label"
+        role: "medium"
+        adaptive_height: True
+        theme_text_color: "Custom"
+        text_color: app.theme_cls.onSurfaceVariantColor
+
+    MDLabel:
+        text: root.value
+        font_style: "Title"
+        role: "large"
+        bold: True
+        adaptive_height: True
+
+<FlowRow>:
+    orientation: "vertical"
+    adaptive_height: True
+    padding: dp(10), dp(8)
+    spacing: dp(6)
+    radius: [dp(12)]
+    theme_bg_color: "Custom"
+    md_bg_color:
+        app.theme_cls.surfaceContainerHighestColor if root.selected \
+        else app.theme_cls.transparentColor
+    on_release: app.root.get_screen("trends").toggle_tank(root.tank_id)
+
+    MDBoxLayout:
+        adaptive_height: True
+        spacing: dp(10)
+
+        MDLabel:
+            text: root.tank_name
+            font_style: "Body"
+            role: "large"
+            adaptive_height: True
+            shorten: True
+            shorten_from: "right"
+
+        MDLabel:
+            text: root.value_text
+            font_style: "Body"
+            role: "large"
+            adaptive_size: True
+
+    FillBar:
+        ratio: root.ratio
+        bar_color: root.bar_color
+        track_color: app.theme_cls.outlineVariantColor
+
+    OptionalLabel:
+        text: root.note_text
+        font_style: "Body"
+        role: "small"
+        theme_text_color: "Custom"
+        text_color: app.theme_cls.onSurfaceVariantColor
+
 <ValueField>:
     orientation: "vertical"
     padding: dp(12), dp(8)

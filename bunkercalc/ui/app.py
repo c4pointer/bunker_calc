@@ -40,18 +40,19 @@ from .screens.settings import SettingsScreen  # noqa: E402
 from .screens.table import TableScreen  # noqa: E402
 from .screens.tank import TankScreen  # noqa: E402
 from .screens.tank_edit import TankEditScreen  # noqa: E402
+from .screens.trends import TrendsScreen  # noqa: E402
 from .screens.vessels import VesselsScreen  # noqa: E402
 
 UI_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = UI_DIR.parent / "assets"
 KV_FILES = (
     "widgets", "home", "tank", "tank_edit", "import_preview", "table", "history",
-    "vessels", "settings", "report", "report_details",
+    "vessels", "settings", "report", "report_details", "trends",
 )
 SCREENS = (
     HomeScreen, TankScreen, TankEditScreen, ImportScreen, TableScreen,
     HistoryScreen, VesselsScreen, SettingsScreen, ReportScreen,
-    ReportDetailsScreen,
+    ReportDetailsScreen, TrendsScreen,
 )
 SPLASH_COLOR = "#0E1B2A"  # android.presplash_color in buildozer.spec
 FRAMES_UNDER_SPLASH = 2
