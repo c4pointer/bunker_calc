@@ -34,8 +34,12 @@ from kivymd.uix.menu import MDDropdownMenu  # noqa: E402
 from kivymd.uix.scrollview import MDScrollView  # noqa: E402
 from kivymd.uix.textfield import MDTextField  # noqa: E402
 
+from bunkercalc.services import updater  # noqa: E402
 from bunkercalc.ui.app import BunkerCalcApp  # noqa: E402
 from bunkercalc.ui.chart import TimeChart  # noqa: E402
+
+# Every start checks for updates, and GitHub allows only 60 checks an hour.
+updater.check = lambda *_args, **_kwargs: None
 
 SETTLE = 0.6  # seconds; longer than the slide and label animations
 SLACK = 1.5  # pixels lost to rounding

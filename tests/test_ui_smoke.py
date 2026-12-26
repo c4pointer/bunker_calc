@@ -25,10 +25,12 @@ CSV = (
 
 
 def test_main_flows(tmp_path, monkeypatch):
-    from bunkercalc.services import desktop
+    from bunkercalc.services import desktop, updater
 
     # No dialogs on the screen of whoever runs the tests, no files at home.
     monkeypatch.setattr(desktop, "dialog_tool", lambda: None)
+    # Every start checks for updates, and GitHub allows only 60 checks an hour.
+    monkeypatch.setattr(updater, "check", lambda *_args: None)
     monkeypatch.setattr(desktop, "documents_dir", lambda: tmp_path / "Documents")
     os.environ.setdefault("KIVY_NO_ARGS", "1")
     os.environ.setdefault("KIVY_NO_FILELOG", "1")
@@ -626,6 +628,20 @@ def test_main_flows(tmp_path, monkeypatch):
             return RETRY
         assert '"Keyboard"' in saved.read_text(encoding="utf-8")
 
+    def spent_update_limit_is_explained():
+        from kivymd.uix.dialog import MDDialog
+
+        settings = screen("settings")
+        dialogs_open = lambda: sum(  # noqa: E731
+            isinstance(child, MDDialog) for child in Window.children
+        )
+        before = dialogs_open()
+        settings._checked(None, updater.RateLimited(), silent=True)
+        assert settings.update_status == "" and dialogs_open() == before
+        settings._checked(None, updater.RateLimited(), silent=False)
+        assert "Try again in an hour" in settings.update_status
+        assert dialogs_open() == before + 1
+
     steps = [
         touch_opens_a_tank,
         press_is_drawn_without_a_framebuffer,
@@ -648,6 +664,7 @@ def test_main_flows(tmp_path, monkeypatch):
         tap_on_a_chart_shows_the_value,
         physical_keyboard_enters_a_reading,
         file_is_exported,
+        spent_update_limit_is_explained,
     ]
 
     def run_step(_dt):
@@ -676,4 +693,4 @@ def test_main_flows(tmp_path, monkeypatch):
     for item in done:
         if isinstance(item, BaseException):
             raise item
-    assert len(done) == 21
+    assert len(done) == 22

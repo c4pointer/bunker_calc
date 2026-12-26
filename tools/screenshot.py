@@ -33,7 +33,11 @@ from kivy.core.window import Window  # noqa: E402
 
 from bunkercalc.core.calc import measure  # noqa: E402
 from bunkercalc.core.report_table import ReportDetails  # noqa: E402
+from bunkercalc.services import updater  # noqa: E402
 from bunkercalc.ui.app import BunkerCalcApp  # noqa: E402
+
+# Every start checks for updates, and GitHub allows only 60 checks an hour.
+updater.check = lambda *_args, **_kwargs: None
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "screenshots")
 THEME = "Light" if len(sys.argv) > 2 and sys.argv[2] == "light" else "Dark"

@@ -6,6 +6,7 @@ import os
 import threading
 import webbrowser
 from datetime import date
+from typing import Optional
 
 from kivy.clock import Clock
 from kivy.logger import Logger
@@ -149,19 +150,29 @@ class SettingsScreen(BaseScreen):
         version = self.app.version
 
         def worker() -> None:
-            release, error = None, ""
+            release, error = None, None
             try:
                 release = updater.check(version, prereleases)
             except updater.UpdateError as exc:
-                error = str(exc)
+                error = exc
             Clock.schedule_once(lambda dt: self._checked(release, error, silent))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _checked(self, release, error: str, silent: bool) -> None:
+    def _checked(
+        self, release, error: Optional[updater.UpdateError], silent: bool
+    ) -> None:
         self.busy = False
         if error:
-            self.update_status = "" if silent else error
+            self.update_status = "" if silent else str(error)
+            if isinstance(error, updater.RateLimited) and not silent:
+                confirm(
+                    "Too many checks",
+                    f"{error} The page with all versions can be opened at any time.",
+                    lambda: webbrowser.open(updater.RELEASES_URL),
+                    yes="Open page",
+                    no="Close",
+                )
             return
         # Remembered only after a successful answer, so a failed request is
         # retried on the next start.

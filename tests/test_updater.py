@@ -1,4 +1,7 @@
 import configparser
+import urllib.error
+from datetime import datetime
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -105,3 +108,39 @@ def test_prerelease_install_is_offered_newer_prereleases():
     releases = [release("v2.0.0-beta.2", prerelease=True)]
     assert updater.pick_release(releases, "2.0.0-beta.1").tag == "v2.0.0-beta.2"
     assert updater.pick_release(releases, "1.1.3") is None
+
+
+def refused(monkeypatch, code, headers):
+    """Make GitHub answer with an error; returns what check() raises."""
+    message = Message()
+    for name, value in headers.items():
+        message[name] = value
+
+    def answer(url):
+        raise urllib.error.HTTPError(url, code, "rate limit exceeded", message, None)
+
+    monkeypatch.setattr(updater, "_open", answer)
+    with pytest.raises(updater.UpdateError) as caught:
+        updater.check("2.0.0")
+    return caught.value
+
+
+def test_spent_limit_says_when_to_try_again(monkeypatch):
+    until = datetime(2026, 12, 26, 17, 29)
+    spent = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(until.timestamp()))}
+    error = refused(monkeypatch, 403, spent)
+    assert isinstance(error, updater.RateLimited) and error.until == until
+    assert "after 17:29" in str(error) and "403" not in str(error)
+
+
+@pytest.mark.parametrize("reset", [None, "soon", "9" * 30])
+def test_spent_limit_without_a_usable_time(monkeypatch, reset):
+    headers = {"X-RateLimit-Reset": reset} if reset else {}
+    error = refused(monkeypatch, 429, headers)
+    assert isinstance(error, updater.RateLimited) and "in an hour" in str(error)
+
+
+def test_other_refusals_are_not_called_a_limit(monkeypatch):
+    for code, headers in ((403, {"X-RateLimit-Remaining": "12"}), (403, {}), (500, {})):
+        error = refused(monkeypatch, code, headers)
+        assert not isinstance(error, updater.RateLimited) and str(code) in str(error)
